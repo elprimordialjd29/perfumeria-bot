@@ -763,21 +763,22 @@ async function manejarCallbackContenido(bot, callbackQuery) {
   if (data === 'redes_plan_actual' || data === 'redes_plan_proxima') {
     await bot.answerCallbackQuery(callbackQuery.id, { text: '⏳ Generando plan...' });
     const chatId = callbackQuery.message.chat.id;
-    const agente = require('./agente');
+    const { planContenidoSemana } = require('./agente');
     try {
-      const tag = data === 'redes_plan_proxima' ? '[PLAN_REDES_PROXIMA]' : '[PLAN_REDES]';
-      const respuesta = await agente.procesarMensaje(tag, true);
+      const offset = data === 'redes_plan_proxima' ? 7 : 0;
+      const respuesta = await planContenidoSemana(offset);
       if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
         for (const parte of respuesta.partes) {
           await bot.sendMessage(chatId, parte, { parse_mode: 'Markdown' })
             .catch(() => bot.sendMessage(chatId, parte));
         }
       } else {
-        const texto = typeof respuesta === 'string' ? respuesta : JSON.stringify(respuesta);
+        const texto = typeof respuesta === 'string' ? respuesta : String(respuesta);
         await bot.sendMessage(chatId, texto, { parse_mode: 'Markdown' })
           .catch(() => bot.sendMessage(chatId, texto));
       }
     } catch(e) {
+      console.error('Error plan redes callback:', e.message);
       await bot.sendMessage(chatId, '❌ No pude generar el plan. Intenta de nuevo.');
     }
     return true;
