@@ -93,6 +93,7 @@ const _MAX_BROWSERS = 1;
 const _browserQueue = [];
 let _browserAdquiridoEn = null;   // timestamp de la última adquisición
 let _ultimoError = null;          // último error registrado para diagnóstico
+let _enRecuperacionRecursos = false; // evita iniciar múltiples bucles de recuperación
 
 // Debounce de notificaciones de error: máx 1 notificación por tipo cada 30 min
 const _ultimaNotifError = {};
@@ -377,7 +378,8 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
         '🔴 *VectorPOS no responde.* Puede estar caído.\nVerifica en https://pos.vectorpos.com.co');
     } else if (tipo === 'recursos') {
       _notificarError('recursos',
-        `💾 *Railway sin recursos* — Chromium no pudo iniciar después de ${maxReintentos} intentos automáticos.\nUsa /reconectar cuando el servidor libere memoria.`);
+        `💾 *Railway sin recursos* — Chromium no pudo iniciar después de ${maxReintentos} intentos.\n⏳ Iniciando recuperación automática cada 2 minutos...`);
+      _iniciarRecuperacionRecursos(); // bucle autónomo hasta recuperarse
     } else if (tipo === 'protocolo') {
       _notificarError('protocolo',
         `⚙️ *Timeout de protocolo CDP* después de ${maxReintentos} reintentos.\nUsa /reconectar o espera unos minutos.`);
@@ -388,6 +390,57 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
 
     throw e;
   }
+}
+
+// ──────────────────────────────────────────────
+// RECUPERACIÓN AUTÓNOMA DE RECURSOS (Cannot fork)
+// Se activa cuando se agotan todos los reintentos.
+// Intenta cada 2 minutos hasta 30 min. Si lo logra, avisa al admin.
+// ──────────────────────────────────────────────
+function _iniciarRecuperacionRecursos() {
+  if (_enRecuperacionRecursos) return; // ya hay un bucle corriendo
+  _enRecuperacionRecursos = true;
+  console.log('🔄 Iniciando bucle de recuperación autónoma de recursos...');
+
+  const INTERVALO_MS  = 2 * 60 * 1000; // cada 2 minutos
+  const MAX_INTENTOS  = 15;             // hasta 30 minutos
+  let intentoRec = 0;
+
+  const ciclo = setInterval(async () => {
+    intentoRec++;
+    console.log(`🔄 Recuperación recursos: intento ${intentoRec}/${MAX_INTENTOS}`);
+
+    await autoReparar(`recuperacion-autonoma-${intentoRec}`);
+    await new Promise(r => setTimeout(r, 2000)); // dar tiempo al SO
+
+    // Probar lanzar Chrome
+    let browser = null;
+    try {
+      await _matarChromesZombie();
+      await new Promise(r => setTimeout(r, 1000));
+      browser = await puppeteer.launch({
+        headless: true, args: PUPPETEER_ARGS,
+        protocolTimeout: 60000, timeout: 45000,
+      });
+      await browser.close();
+
+      // Éxito → notificar y detener bucle
+      clearInterval(ciclo);
+      _enRecuperacionRecursos = false;
+      console.log('✅ Recuperación autónoma exitosa — Chrome vuelve a funcionar');
+      _notificar('✅ *Bot recuperado automáticamente*\nChrome vuelve a funcionar. Puedes usar /hoy, /mes y demás comandos.');
+    } catch(e) {
+      if (browser) try { await browser.close(); } catch(_) {}
+      console.warn(`⚠️ Recuperación intento ${intentoRec} fallida:`, e.message);
+
+      if (intentoRec >= MAX_INTENTOS) {
+        clearInterval(ciclo);
+        _enRecuperacionRecursos = false;
+        console.error('❌ Recuperación autónoma agotada (30 min). Railway puede necesitar reinicio manual.');
+        _notificar('❌ *Sin recursos por 30 min.*\nRailway no pudo recuperar Chrome automáticamente.\nConsidera reiniciar el servicio manualmente.');
+      }
+    }
+  }, INTERVALO_MS);
 }
 
 // ──────────────────────────────────────────────
