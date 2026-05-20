@@ -185,19 +185,35 @@ const PUPPETEER_ARGS = [
   ...(process.platform === 'linux' ? [
     '--no-zygote',
     '--single-process',
-    '--disable-features=IsolateOrigins,site-per-process',
+    '--disable-features=IsolateOrigins,site-per-process,ProcessPerSiteUpToMainFrameThreshold',
+    '--renderer-process-limit=1',
   ] : []),
 ];
 
 async function lanzarBrowser() {
   await _acquireBrowser();
+  // Limpiar procesos zombie antes de cada launch para evitar "Cannot fork"
+  await _matarChromesZombie();
+  await new Promise(r => setTimeout(r, 500));
+
+  const intentar = async () => puppeteer.launch({
+    headless: true,
+    args: PUPPETEER_ARGS,
+    protocolTimeout: 120000,
+    timeout: 60000,
+  });
+
   try {
-    const browser = await puppeteer.launch({
-      headless: true,
-      args: PUPPETEER_ARGS,
-      protocolTimeout: 120000,   // 2 min — evita "Network.enable timed out" en Railway
-      timeout: 60000,            // timeout de lanzamiento del proceso Chrome
-    });
+    let browser;
+    try {
+      browser = await intentar();
+    } catch (e1) {
+      // Reintento con limpieza extra si falla (Cannot fork, etc.)
+      console.warn('⚠️ lanzarBrowser intento 1 falló:', e1.message, '— limpiando y reintentando...');
+      await _matarChromesZombie();
+      await new Promise(r => setTimeout(r, 2000));
+      browser = await intentar();
+    }
     const _close = browser.close.bind(browser);
     browser.close = async () => { await _close(); _releaseBrowser(); };
     return browser;
