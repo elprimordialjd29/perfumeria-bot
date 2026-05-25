@@ -287,6 +287,7 @@ const MENU_ACCIONES = {
   '23': '[CONTENIDO_HOY]',
   '24': '[CONTENIDO_SEMANA]',
   '31': '[PLAN_REDES_IA]',
+  '32': '[PLAN_REDES]',
   // ── ADMIN ──
   'r':  '[REQUERIMIENTO]',
   'R':  '[REQUERIMIENTO]',
@@ -1596,7 +1597,8 @@ async function checklistContenidoHoyConMenu() {
           { text: '📋 Plan próxima semana', callback_data: 'redes_plan_proxima' },
         ],
         [
-          { text: '🔄 Generar otro plan (IA)', callback_data: 'redes_plan_ia' },
+          { text: '🔄 Otro plan (IA)',      callback_data: 'redes_plan_ia' },
+          { text: '📤 Reenviar plan actual', callback_data: 'redes_plan_actual' },
         ],
       ],
     },
@@ -3177,7 +3179,8 @@ function mensajeMenu() {
     `22·Gastos del mes\n\n` +
 
     `📸 *REDES SOCIALES*\n` +
-    `23·Checklist hoy  24·Plan semana  31·🔄 Otro plan\n\n` +
+    `23·Checklist hoy  24·Plan semana\n` +
+    `31·🔄 Otro plan  32·📤 Plan actual\n\n` +
 
     `⚙️ *ADMIN*  R·Requerimiento  V·Ver reqs  E·Excel\n\n` +
 
