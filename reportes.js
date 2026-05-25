@@ -760,13 +760,18 @@ async function manejarCallbackContenido(bot, callbackQuery) {
   const data = callbackQuery.data;
 
   // ── Botones de plan de redes ──
-  if (data === 'redes_plan_actual' || data === 'redes_plan_proxima') {
-    await bot.answerCallbackQuery(callbackQuery.id, { text: '⏳ Generando plan...' });
+  if (data === 'redes_plan_actual' || data === 'redes_plan_proxima' || data === 'redes_plan_ia') {
+    await bot.answerCallbackQuery(callbackQuery.id, { text: data === 'redes_plan_ia' ? '🔄 Generando plan alternativo con IA...' : '⏳ Generando plan...' });
     const chatId = callbackQuery.message.chat.id;
-    const { planContenidoSemana } = require('./agente');
+    const { planContenidoSemana, planContenidoIA } = require('./agente');
     try {
-      const offset = data === 'redes_plan_proxima' ? 7 : 0;
-      const respuesta = await planContenidoSemana(offset);
+      let respuesta;
+      if (data === 'redes_plan_ia') {
+        respuesta = await planContenidoIA();
+      } else {
+        const offset = data === 'redes_plan_proxima' ? 7 : 0;
+        respuesta = await planContenidoSemana(offset);
+      }
       if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
         for (const parte of respuesta.partes) {
           await bot.sendMessage(chatId, parte, { parse_mode: 'Markdown' })
