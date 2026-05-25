@@ -372,13 +372,13 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
     // ── Todos los reintentos agotados → notificar UNA vez con cooldown ──
     if (tipo === 'credenciales') {
       _notificarError('credenciales',
-        '🔑 *Error VectorPOS:* Credenciales inválidas.\nRevisa VECTORPOS_USER y VECTORPOS_PASS en Railway.');
+        '🔑 *Error VectorPOS:* Credenciales inválidas.\nRevisa VECTORPOS_USER y VECTORPOS_PASS en Render → Environment.');
     } else if (tipo === 'servidor_caido') {
       _notificarError('servidor_caido',
         '🔴 *VectorPOS no responde.* Puede estar caído.\nVerifica en https://pos.vectorpos.com.co');
     } else if (tipo === 'recursos') {
       _notificarError('recursos',
-        `💾 *Railway sin recursos* — Chromium no pudo iniciar después de ${maxReintentos} intentos.\n⏳ Iniciando recuperación automática cada 2 minutos...`);
+        `💾 *Sin recursos* — Chromium no pudo iniciar después de ${maxReintentos} intentos.\n⏳ Iniciando recuperación automática cada 2 minutos...`);
       _iniciarRecuperacionRecursos(); // bucle autónomo hasta recuperarse
     } else if (tipo === 'protocolo') {
       _notificarError('protocolo',
@@ -436,8 +436,8 @@ function _iniciarRecuperacionRecursos() {
       if (intentoRec >= MAX_INTENTOS) {
         clearInterval(ciclo);
         _enRecuperacionRecursos = false;
-        console.error('❌ Recuperación autónoma agotada (30 min). Railway puede necesitar reinicio manual.');
-        _notificar('❌ *Sin recursos por 30 min.*\nRailway no pudo recuperar Chrome automáticamente.\nConsidera reiniciar el servicio manualmente.');
+        console.error('❌ Recuperación autónoma agotada (30 min). Reiniciar en Render → Manual Deploy.');
+        _notificar('❌ *Sin recursos por 30 min.*\nRender no pudo recuperar Chrome automáticamente.\nEntra a Render → tu servicio → *Manual Deploy* para reiniciar.');
       }
     }
   }, INTERVALO_MS);
