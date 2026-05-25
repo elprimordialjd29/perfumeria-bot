@@ -1,7 +1,7 @@
 /**
  * bot.js — Chu, asistente personal de ventas
  *
- * Modo: WEBHOOK cuando RAILWAY_PUBLIC_DOMAIN está definido (Railway)
+ * Modo: WEBHOOK cuando WEBHOOK_URL está definido (Render/Railway)
  *       POLLING en local / desarrollo
  *
  * Webhook elimina el 409 Conflict porque no hay polling competitivo.
@@ -69,8 +69,8 @@ const ADMIN_ID   = process.env.TELEGRAM_ADMIN_ID;
 const TOKEN      = process.env.TELEGRAM_TOKEN;
 const PORT       = parseInt(process.env.PORT) || 3000;
 
-// Railway pone el dominio público en esta variable
-const RAILWAY_DOMAIN = process.env.RAILWAY_PUBLIC_DOMAIN || process.env.WEBHOOK_URL || '';
+// Render/Railway ponen el dominio público en estas variables
+const RAILWAY_DOMAIN = process.env.WEBHOOK_URL || process.env.RAILWAY_PUBLIC_DOMAIN || '';
 const USE_WEBHOOK    = !!RAILWAY_DOMAIN;
 
 // Secret token para verificar que los updates vienen de Telegram
@@ -88,7 +88,7 @@ const TOKEN_SAFE = TOKEN ? TOKEN.slice(0, 6) + '***' + TOKEN.slice(-4) : '???';
 let bot;
 
 if (USE_WEBHOOK) {
-  // Modo webhook — Railway: sin polling, sin 409
+  // Modo webhook — Render: sin polling, sin 409
   bot = new TelegramBot(TOKEN, { webHook: false });
   console.log(`🔗 Modo: WEBHOOK → https://${RAILWAY_DOMAIN} (token: ${TOKEN_SAFE})`);
 } else {
@@ -158,6 +158,7 @@ bot.on('message', async (msg) => {
     '/gastos': 'gastos',             '/redes': 'redes',
     '/analisis': 'analisis',
     '/diagnostico': 'diagnostico',   '/reconectar': 'reconectar',
+    '/reiniciar': 'reconectar',
   };
   const cmdBase = texto.split('@')[0].toLowerCase();
   if (SLASH_MAP[cmdBase]) texto = SLASH_MAP[cmdBase];
@@ -514,18 +515,40 @@ async function postIniciar() {
       { command: 'redes',         description: 'Checklist de redes sociales hoy' },
       { command: 'diagnostico',   description: '🔍 Estado y diagnóstico del sistema' },
       { command: 'reconectar',    description: '🔧 Forzar reparación de VectorPOS' },
+      { command: 'reiniciar',     description: '🔧 Reiniciar conexiones (igual que /reconectar)' },
     ]);
     console.log('✅ Comandos / registrados');
   } catch(e) {
     console.log('⚠️  Comandos no registrados:', e.message);
   }
 
-  // Bienvenida
+  // Notificación de inicio con timestamp
   try {
-    await bot.sendMessage(ADMIN_ID, agente.mensajeBienvenida(), { parse_mode: 'Markdown' });
+    const ahora = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' });
+    const modo  = USE_WEBHOOK ? 'Webhook' : 'Polling';
+    const msg   = `🟢 *Chu está activo*\n\n` +
+                  `🕐 Hora: ${ahora}\n` +
+                  `⚙️ Modo: ${modo}\n\n` +
+                  `Comandos de control:\n` +
+                  `• /diagnostico — Estado del sistema\n` +
+                  `• /reiniciar — Reparar VectorPOS/Chrome\n\n` +
+                  agente.mensajeBienvenida();
+    await bot.sendMessage(ADMIN_ID, msg, { parse_mode: 'Markdown' });
   } catch(e) {
-    console.log('ℹ️  Sin mensaje de bienvenida (normal en primer inicio)');
+    console.log('ℹ️  Sin mensaje de bienvenida:', e.message);
   }
+
+  // Ping de vida cada 4 horas (para saber que el bot sigue activo)
+  setInterval(async () => {
+    try {
+      const uptime = Math.floor(process.uptime() / 60);
+      const ahora  = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' });
+      await bot.sendMessage(ADMIN_ID,
+        `💓 *Chu sigue activo*\n⏱ Uptime: ${uptime} min\n🕐 ${ahora}`,
+        { parse_mode: 'Markdown' }
+      );
+    } catch(_) {}
+  }, 4 * 60 * 60 * 1000); // cada 4 horas
 
   console.log('✅ ¡Chu ACTIVO!');
 }
