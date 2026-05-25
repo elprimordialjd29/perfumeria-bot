@@ -246,13 +246,87 @@ bot.on('message', async (msg) => {
     clearInterval(typingInterval);
     if (error.message === '__TIMEOUT_GLOBAL__') {
       console.error(`⏱️  Timeout ${TIMEOUT_MS/1000}s para:`, texto.substring(0, 50));
-      await bot.sendMessage(chatId, '❌ VectorPOS no respondió. Intenta de nuevo en unos segundos.');
+      if (esComandoPOS) {
+        _encolarPOS(chatId, texto, esAdmin);
+        await bot.sendMessage(chatId,
+          '⏳ VectorPOS tarda en responder. Lo estoy reintentando automáticamente — te aviso cuando tenga el resultado _(máx 20 min)_.',
+          { parse_mode: 'Markdown' }
+        );
+      } else {
+        await bot.sendMessage(chatId, '❌ No respondió a tiempo. Intenta de nuevo.');
+      }
     } else {
       console.error('❌ Error mensaje:', error.message);
-      await bot.sendMessage(chatId, '😅 Tuve un problema. Intenta de nuevo en un momento.');
+      if (esComandoPOS) {
+        _encolarPOS(chatId, texto, esAdmin);
+        await bot.sendMessage(chatId,
+          '⚠️ Tuve un problema con VectorPOS. Lo reintento automáticamente — te aviso cuando esté listo.',
+          { parse_mode: 'Markdown' }
+        );
+      } else {
+        await bot.sendMessage(chatId, '😅 Tuve un problema. Intenta de nuevo en un momento.');
+      }
     }
   }
 });
+
+// ──────────────────────────────────────────────
+// COLA DE REINTENTOS PARA COMANDOS POS FALLIDOS
+// Cuando VectorPOS no responde, guarda la solicitud
+// y la reintenta cada 90s hasta 20 minutos.
+// Cuando tiene éxito, manda el resultado al usuario.
+// ──────────────────────────────────────────────
+const _colaPOS = []; // { chatId, texto, esAdmin, intentos, timestamp }
+const _MAX_INTENTOS_COLA = 13; // ~20 min
+let _colaInterval = null;
+
+function _encolarPOS(chatId, texto, esAdmin) {
+  // Evitar duplicados del mismo chat+comando
+  const existe = _colaPOS.find(r => r.chatId === chatId && r.texto === texto);
+  if (existe) { existe.intentos = 0; return; }
+  _colaPOS.push({ chatId, texto, esAdmin, intentos: 0, timestamp: Date.now() });
+  if (!_colaInterval) {
+    _colaInterval = setInterval(_procesarColaPOS, 90000); // cada 90 segundos
+  }
+}
+
+async function _procesarColaPOS() {
+  if (_colaPOS.length === 0) {
+    clearInterval(_colaInterval);
+    _colaInterval = null;
+    return;
+  }
+  const pendiente = _colaPOS[0];
+  pendiente.intentos++;
+  const minutosEsperando = Math.round((Date.now() - pendiente.timestamp) / 60000);
+  console.log(`🔄 Reintento automático [${pendiente.intentos}/${_MAX_INTENTOS_COLA}] "${pendiente.texto}" para chat ${pendiente.chatId} (${minutosEsperando} min esperando)`);
+  try {
+    const respuesta = await Promise.race([
+      agente.procesarMensaje(pendiente.texto, pendiente.esAdmin),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('__TIMEOUT_COLA__')), 90000)),
+    ]);
+    // Éxito — sacar de la cola y enviar resultado
+    _colaPOS.shift();
+    await bot.sendMessage(pendiente.chatId,
+      `✅ _Ya pude conectarme (${minutosEsperando} min después):_`, { parse_mode: 'Markdown' }
+    ).catch(() => {});
+    if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
+      for (const parte of respuesta.partes) await enviarMensaje(pendiente.chatId, parte);
+    } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'menu_redes') {
+      await bot.sendMessage(pendiente.chatId, respuesta.texto, { parse_mode: 'Markdown', reply_markup: respuesta.reply_markup }).catch(() => {});
+    } else {
+      await enviarMensaje(pendiente.chatId, respuesta);
+    }
+  } catch(e) {
+    if (pendiente.intentos >= _MAX_INTENTOS_COLA) {
+      _colaPOS.shift();
+      await bot.sendMessage(pendiente.chatId,
+        '❌ VectorPOS no respondió en 20 minutos. Puede haber un corte externo.\nUsa /reconectar cuando el sistema vuelva.'
+      ).catch(() => {});
+    }
+    // Si no agotó intentos, quedará en cola para el próximo ciclo
+  }
+}
 
 bot.on('callback_query', async (callbackQuery) => {
   try {
