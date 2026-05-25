@@ -1658,8 +1658,8 @@ Sé creativo, usa tendencias actuales, storytelling, humor suave, comparaciones 
     partes.push(actual);
     return { tipo: 'mensajes', partes };
   } catch(e) {
-    console.error('Error planContenidoIA:', e.message);
-    return '❌ No pude generar el plan alternativo. Intenta de nuevo en un momento.';
+    console.error('Error planContenidoIA:', e.message, e.status, e.error);
+    return `❌ No pude generar el plan alternativo: _${e.message?.substring(0,120) || 'error desconocido'}_`;
   }
 }
 
