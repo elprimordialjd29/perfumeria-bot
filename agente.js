@@ -286,6 +286,7 @@ const MENU_ACCIONES = {
   // ── REDES SOCIALES ──
   '23': '[CONTENIDO_HOY]',
   '24': '[CONTENIDO_SEMANA]',
+  '31': '[PLAN_REDES_IA]',
   // ── ADMIN ──
   'r':  '[REQUERIMIENTO]',
   'R':  '[REQUERIMIENTO]',
@@ -597,6 +598,7 @@ async function ejecutarAccion(rawOriginal) {
     if (raw.startsWith('[CONTENIDO_SEMANA]')) return await checklistContenidoSemana();
     if (raw.startsWith('[PLAN_REDES_PROXIMA]')) return await planContenidoSemana(7);
     if (raw.startsWith('[PLAN_REDES]')) return await planContenidoSemana(0);
+    if (raw.startsWith('[PLAN_REDES_IA]')) return await planContenidoIA();
     if (raw.startsWith('[CONTENIDO_MARCAR:')) {
       const red = raw.match(/\[CONTENIDO_MARCAR:(\w+)\]/)?.[1];
       if (red) return await marcarContenidoDirecto(red);
@@ -1593,9 +1595,72 @@ async function checklistContenidoHoyConMenu() {
           { text: '📋 Plan esta semana',    callback_data: 'redes_plan_actual' },
           { text: '📋 Plan próxima semana', callback_data: 'redes_plan_proxima' },
         ],
+        [
+          { text: '🔄 Generar otro plan (IA)', callback_data: 'redes_plan_ia' },
+        ],
       ],
     },
   };
+}
+
+async function planContenidoIA() {
+  const hoy = new Date();
+  const diaSemana = hoy.getDay();
+  const diasDesdelunes = diaSemana === 0 ? 6 : diaSemana - 1;
+  const lunes = new Date(hoy); lunes.setDate(hoy.getDate() - diasDesdelunes);
+  const domingo = new Date(lunes); domingo.setDate(lunes.getDate() + 6);
+  const fmt = d => d.toISOString().split('T')[0];
+  const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  const DIAS_LABEL = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+  const semLabel = `${lunes.getDate()} ${MESES[lunes.getMonth()]} — ${domingo.getDate()} ${MESES[domingo.getMonth()]}`;
+
+  const diasSemana = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(lunes); d.setDate(lunes.getDate() + i);
+    diasSemana.push(`${DIAS_LABEL[d.getDay()]} ${d.getDate()}/${d.getMonth()+1}`);
+  }
+
+  const prompt = `Eres community manager de SALMA PERFUM, perfumería en Valledupar, Colombia. Vende perfumes originales y réplicas 1.1, esencias a granel, y envases.
+
+Genera un plan de contenido DIFERENTE Y CREATIVO para la semana ${semLabel} con ideas frescas que no sean las típicas.
+
+Para cada día incluye:
+- 📱 WhatsApp (mensaje corto de ventas, máx 3 líneas)
+- 📸 Instagram (tipo de publicación + idea + copy corto con hashtags)
+- 🎵 TikTok (solo lunes, miércoles, viernes y sábado — idea de video corto)
+
+Días: ${diasSemana.join(', ')}
+
+Sé creativo, usa tendencias actuales, storytelling, humor suave, comparaciones con celebridades/ocasiones. Responde en español, formato limpio con emojis.`;
+
+  try {
+    const resp = await claude.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 4000,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const texto = resp.content[0].text.trim();
+
+    // Dividir en partes si es muy largo
+    const LIMITE = 3800;
+    if (texto.length <= LIMITE) {
+      return `🔄 *PLAN ALTERNATIVO IA — ${semLabel}*\n_SALMA PERFUM_\n\n${texto}`;
+    }
+    const partes = [];
+    let actual = `🔄 *PLAN ALTERNATIVO IA — ${semLabel}*\n_SALMA PERFUM_\n\n`;
+    for (const linea of texto.split('\n')) {
+      if ((actual + linea + '\n').length > LIMITE) {
+        partes.push(actual);
+        actual = '_(continuación)_\n\n';
+      }
+      actual += linea + '\n';
+    }
+    partes.push(actual);
+    return { tipo: 'mensajes', partes };
+  } catch(e) {
+    console.error('Error planContenidoIA:', e.message);
+    return '❌ No pude generar el plan alternativo. Intenta de nuevo en un momento.';
+  }
 }
 
 async function checklistContenidoSemana() {
@@ -3112,7 +3177,7 @@ function mensajeMenu() {
     `22·Gastos del mes\n\n` +
 
     `📸 *REDES SOCIALES*\n` +
-    `23·Checklist hoy  24·Plan semana\n\n` +
+    `23·Checklist hoy  24·Plan semana  31·🔄 Otro plan\n\n` +
 
     `⚙️ *ADMIN*  R·Requerimiento  V·Ver reqs  E·Excel\n\n` +
 
@@ -3122,4 +3187,4 @@ function mensajeMenu() {
   );
 }
 
-module.exports = { procesarMensaje, activarEsperaEleccion, mensajeBienvenida, exportarExcelMes, planContenidoSemana };
+module.exports = { procesarMensaje, activarEsperaEleccion, mensajeBienvenida, exportarExcelMes, planContenidoSemana, planContenidoIA };
