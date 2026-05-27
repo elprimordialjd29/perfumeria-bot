@@ -158,7 +158,8 @@ bot.on('message', async (msg) => {
     '/gastos': 'gastos',             '/redes': 'redes',
     '/analisis': 'analisis',
     '/diagnostico': 'diagnostico',   '/reconectar': 'reconectar',
-    '/reiniciar': 'reconectar',
+    '/reiniciar': 'reconectar',      '/autorizar': 'autorizar',
+    '/desautorizar': 'desautorizar',
   };
   const cmdBase = texto.split('@')[0].toLowerCase();
   if (SLASH_MAP[cmdBase]) texto = SLASH_MAP[cmdBase];
@@ -184,6 +185,38 @@ bot.on('message', async (msg) => {
         ? `✅ VectorPOS accesible. Ya puedes usar /mes o /hoy.`
         : `⚠️ VectorPOS sin respuesta. Puede haber un corte externo.\nIntenta en unos minutos.`);
     await enviarMensaje(chatId, resumen);
+    return;
+  }
+
+  // /autorizar <id> — agregar usuario autorizado
+  if (esAdmin && (texto.startsWith('autorizar ') || texto.startsWith('/autorizar '))) {
+    const nuevoId = texto.replace(/^\/?autorizar\s+/, '').trim();
+    if (!nuevoId || !/^\d+$/.test(nuevoId)) {
+      await enviarMensaje(chatId, '⚠️ Uso: `/autorizar 1234567890`');
+      return;
+    }
+    try {
+      await db.agregarUsuario({ chatId: nuevoId, nombre: `usuario_${nuevoId}` });
+      await enviarMensaje(chatId, `✅ Usuario \`${nuevoId}\` autorizado.\nYa puede escribirle al bot.`);
+    } catch(e) {
+      await enviarMensaje(chatId, `❌ Error al autorizar: ${e.message}`);
+    }
+    return;
+  }
+
+  // /desautorizar <id> — quitar usuario
+  if (esAdmin && (texto.startsWith('desautorizar ') || texto.startsWith('/desautorizar '))) {
+    const delId = texto.replace(/^\/?desautorizar\s+/, '').trim();
+    if (!delId || !/^\d+$/.test(delId)) {
+      await enviarMensaje(chatId, '⚠️ Uso: `/desautorizar 1234567890`');
+      return;
+    }
+    try {
+      await db.quitarUsuario(delId);
+      await enviarMensaje(chatId, `✅ Usuario \`${delId}\` eliminado.`);
+    } catch(e) {
+      await enviarMensaje(chatId, `❌ Error: ${e.message}`);
+    }
     return;
   }
 
@@ -513,9 +546,11 @@ async function postIniciar() {
       { command: 'balance',      description: 'Balance crítico de inventario' },
       { command: 'gastos',        description: 'Gastos del mes' },
       { command: 'redes',         description: 'Checklist de redes sociales hoy' },
-      { command: 'diagnostico',   description: '🔍 Estado y diagnóstico del sistema' },
+      { command: 'diagnostico',    description: '🔍 Estado y diagnóstico del sistema' },
       { command: 'reconectar',    description: '🔧 Forzar reparación de VectorPOS' },
-      { command: 'reiniciar',     description: '🔧 Reiniciar conexiones (igual que /reconectar)' },
+      { command: 'reiniciar',     description: '🔧 Reiniciar conexiones' },
+      { command: 'autorizar',     description: '👤 Autorizar nuevo usuario: /autorizar ID' },
+      { command: 'desautorizar',  description: '🚫 Quitar usuario: /desautorizar ID' },
     ]);
     console.log('✅ Comandos / registrados');
   } catch(e) {
