@@ -94,6 +94,8 @@ const _browserQueue = [];
 let _browserAdquiridoEn = null;   // timestamp de la última adquisición
 let _ultimoError = null;          // último error registrado para diagnóstico
 let _enRecuperacionRecursos = false; // evita iniciar múltiples bucles de recuperación
+let _fallosChromeSeguidos = 0;    // contador de "Cannot fork" consecutivos
+const _MAX_FALLOS_ANTES_REINICIO = 3; // reiniciar tras 3 fallos seguidos rápidos
 
 // Debounce de notificaciones de error: máx 1 notificación por tipo cada 30 min
 const _ultimaNotifError = {};
@@ -215,6 +217,7 @@ async function lanzarBrowser() {
       await new Promise(r => setTimeout(r, 2000));
       browser = await intentar();
     }
+    _fallosChromeSeguidos = 0; // lanzó exitosamente → resetear contador
     const _close = browser.close.bind(browser);
     browser.close = async () => { await _close(); _releaseBrowser(); };
     return browser;
@@ -377,6 +380,17 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
       _notificarError('servidor_caido',
         '🔴 *VectorPOS no responde.* Puede estar caído.\nVerifica en https://pos.vectorpos.com.co');
     } else if (tipo === 'recursos') {
+      _fallosChromeSeguidos++;
+      console.warn(`⚠️ Fallos Chrome seguidos: ${_fallosChromeSeguidos}/${_MAX_FALLOS_ANTES_REINICIO}`);
+      if (_fallosChromeSeguidos >= _MAX_FALLOS_ANTES_REINICIO) {
+        // Demasiados fallos rápidos → reiniciar inmediatamente
+        console.error('🔁 Demasiados fallos de Chrome — reiniciando proceso ahora...');
+        try {
+          _notificar('🔁 *Reiniciando automáticamente...*\nChrome falló 3 veces seguidas (Cannot fork).\nEl bot volverá en ~30 segundos.');
+        } catch(_) {}
+        setTimeout(() => process.exit(1), 3000);
+        return;
+      }
       _notificarError('recursos',
         `💾 *Sin recursos* — Chromium no pudo iniciar después de ${maxReintentos} intentos.\n⏳ Iniciando recuperación automática cada 2 minutos...`);
       _iniciarRecuperacionRecursos(); // bucle autónomo hasta recuperarse
@@ -395,7 +409,7 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
 // ──────────────────────────────────────────────
 // RECUPERACIÓN AUTÓNOMA DE RECURSOS (Cannot fork)
 // Se activa cuando se agotan todos los reintentos.
-// Intenta cada 2 minutos hasta 30 min. Si lo logra, avisa al admin.
+// Intenta cada 2 minutos hasta 10 min. Si no lo logra, reinicia el proceso.
 // ──────────────────────────────────────────────
 function _iniciarRecuperacionRecursos() {
   if (_enRecuperacionRecursos) return; // ya hay un bucle corriendo
@@ -403,7 +417,7 @@ function _iniciarRecuperacionRecursos() {
   console.log('🔄 Iniciando bucle de recuperación autónoma de recursos...');
 
   const INTERVALO_MS  = 2 * 60 * 1000; // cada 2 minutos
-  const MAX_INTENTOS  = 15;             // hasta 30 minutos
+  const MAX_INTENTOS  = 5;             // hasta 10 minutos, luego reinicia
   let intentoRec = 0;
 
   const ciclo = setInterval(async () => {
@@ -436,8 +450,12 @@ function _iniciarRecuperacionRecursos() {
       if (intentoRec >= MAX_INTENTOS) {
         clearInterval(ciclo);
         _enRecuperacionRecursos = false;
-        console.error('❌ Recuperación autónoma agotada (30 min). Reiniciar en Render → Manual Deploy.');
-        _notificar('❌ *Sin recursos por 30 min.*\nRender no pudo recuperar Chrome automáticamente.\nEntra a Render → tu servicio → *Manual Deploy* para reiniciar.');
+        console.error('🔁 Recuperación agotada — reiniciando proceso para limpiar recursos...');
+        try {
+          await _notificar('🔁 *Reiniciando automáticamente...*\nChrome no pudo recuperarse en 10 min.\nEl bot volverá en ~30 segundos.');
+        } catch(_) {}
+        // Esperar que el mensaje llegue, luego salir
+        setTimeout(() => process.exit(1), 3000);
       }
     }
   }, INTERVALO_MS);
