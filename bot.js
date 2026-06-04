@@ -273,6 +273,26 @@ bot.on('message', async (msg) => {
         parse_mode: 'Markdown',
         reply_markup: respuesta.reply_markup,
       }).catch(() => bot.sendMessage(chatId, respuesta.texto));
+    } else if (texto === 'menú' || texto === 'menu') {
+      // Menú: siempre incluir barra del mes arriba
+      const META = parseInt(process.env.META_MENSUAL) || 10000000;
+      let barraMenu = '';
+      try {
+        const mesActual = monitor.fechaHoy().slice(0, 7);
+        const raw = await db.leerConfig('mes_acumulado');
+        const cached = raw ? JSON.parse(raw) : null;
+        const t = (cached && cached.mes === mesActual) ? cached.total : 0;
+        if (t > 0) {
+          const pct = Math.min(100, Math.round((t / META) * 100));
+          const ll  = Math.round(pct / 10);
+          const bar = '🟢'.repeat(ll) + '⚪'.repeat(10 - ll);
+          const emj = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
+          const dm  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+          const dt  = new Date().getDate();
+          barraMenu = `${emj} *Meta del mes:* ${bar} ${pct}%\n💰 $${t.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')} · Día ${dt}/${dm}\n\n`;
+        }
+      } catch(_) {}
+      await enviarMensaje(chatId, barraMenu + respuesta);
     } else {
       await enviarMensaje(chatId, respuesta);
     }
