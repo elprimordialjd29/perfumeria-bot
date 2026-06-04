@@ -606,6 +606,30 @@ async function postIniciar() {
         agente.mensajeBienvenida(),
         { parse_mode: 'Markdown' }
       );
+
+      // Si no hay dato cacheado, consultar VectorPOS en segundo plano y enviar barra
+      if (!barraMsg.includes('%')) {
+        setTimeout(async () => {
+          try {
+            const datos = await monitor.monitorearVentasDiarias(); // guarda caché automáticamente
+            if (datos && datos.totalMes > 0) {
+              const t    = datos.totalMes;
+              const pct  = Math.min(100, Math.round((t / META) * 100));
+              const ll   = Math.round(pct / 10);
+              const bar  = '🟢'.repeat(ll) + '⚪'.repeat(10 - ll);
+              const emj  = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
+              const dm   = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+              const dt   = new Date().getDate();
+              await bot.sendMessage(ADMIN_ID,
+                `${emj} *Meta del mes:*\n${bar} ${pct}%\n` +
+                `💰 $${t.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n` +
+                `⏳ Día ${dt} de ${dm}`,
+                { parse_mode: 'Markdown' }
+              );
+            }
+          } catch(_) {}
+        }, 20000); // esperar 20s para que Chrome esté listo
+      }
     } catch(e) {
       console.log('ℹ️  Sin mensaje de bienvenida:', e.message);
     }
