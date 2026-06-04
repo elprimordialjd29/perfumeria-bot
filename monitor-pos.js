@@ -699,6 +699,17 @@ async function monitorearVentasDiarias() {
     const totalMes = ventasMes.reduce((s, v) => s + v.totalVentas, 0);
     console.log(`📅 Mes acumulado: $${totalMes.toLocaleString('es-CO')}`);
 
+    // Guardar acumulado del mes en config para que el inicio lo muestre sin Chrome
+    if (totalMes > 0) {
+      try {
+        await db.guardarConfig('mes_acumulado', JSON.stringify({
+          total: totalMes,
+          mes: hoy.slice(0, 7), // ej: "2026-06"
+          fecha: hoy,
+        }));
+      } catch(_) {}
+    }
+
     // Cajeros del mes
     const cajerosMes = await extraerVentasCajero(page, inicioMes, hoy);
     console.log(`👥 Cajeros: ${cajerosMes.length} encontrados`);
