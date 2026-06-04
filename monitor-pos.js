@@ -85,6 +85,33 @@ function _notificar(msg) {
 }
 
 // ──────────────────────────────────────────────
+// LIMPIEZA PREVENTIVA cada 30 min
+// Mata zombies Chrome antes de que acumulen y agoten PIDs
+// ──────────────────────────────────────────────
+setInterval(async () => {
+  try {
+    await _matarChromesZombie();
+    console.log('🧹 Limpieza preventiva Chrome (30 min)');
+  } catch(_) {}
+}, 30 * 60 * 1000);
+
+// ──────────────────────────────────────────────
+// REINICIO PREVENTIVO DIARIO a las 3 AM (Colombia)
+// Reinicia antes de que Chrome colapse por acumulación de recursos
+// ──────────────────────────────────────────────
+setInterval(() => {
+  const ahora = new Date();
+  const hora  = new Date(ahora.toLocaleString('en-US', { timeZone: 'America/Bogota' }));
+  if (hora.getHours() === 3 && hora.getMinutes() < 2) {
+    console.log('🌙 Reinicio preventivo diario 3 AM...');
+    try {
+      _notificar('🌙 *Reinicio preventivo 3 AM*\nEl bot se reinicia para mantener Chrome saludable.\nVuelve en ~30 segundos.');
+    } catch(_) {}
+    setTimeout(() => process.exit(0), 3000);
+  }
+}, 60 * 1000); // revisar cada minuto
+
+// ──────────────────────────────────────────────
 // SEMÁFORO — máximo 1 Chromium a la vez en Railway
 // Evita "Cannot fork" / "Resource temporarily unavailable"
 // ──────────────────────────────────────────────
