@@ -289,7 +289,7 @@ bot.on('message', async (msg) => {
           const emj = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
           const dm  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
           const dt  = new Date().getDate();
-          barraMenu = `${emj} *Meta del mes:* ${bar} ${pct}%\n💰 $${t.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')} · Día ${dt}/${dm}\n\n`;
+          barraMenu = `${emj} *Meta del mes:*\n${bar} ${pct}%\n💰 $${t.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n⏳ Día ${dt} de ${dm}\n\n`;
         }
       } catch(_) {}
       await enviarMensaje(chatId, barraMenu + respuesta);
