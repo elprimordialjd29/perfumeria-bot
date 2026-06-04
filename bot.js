@@ -557,40 +557,56 @@ async function postIniciar() {
     console.log('⚠️  Comandos no registrados:', e.message);
   }
 
-  // Notificación de inicio con timestamp + barra de meta del mes
+  // Notificación de inicio — cooldown 10 min para evitar spam en reinicios rápidos
+  const _INICIO_COOLDOWN_KEY = '/tmp/.chu_last_start';
+  let _enviarBienvenida = true;
   try {
-    const ahora   = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' });
-    const modo    = USE_WEBHOOK ? 'Webhook' : 'Polling';
-    const inicioMes = monitor.fechaInicioMes();
-    const hoyFecha  = monitor.fechaHoy();
-    const META      = parseInt(process.env.META_MENSUAL) || 10000000;
+    const fs2 = require('fs');
+    const ultimo = fs2.existsSync(_INICIO_COOLDOWN_KEY)
+      ? parseInt(fs2.readFileSync(_INICIO_COOLDOWN_KEY, 'utf8')) : 0;
+    if (Date.now() - ultimo < 10 * 60 * 1000) {
+      _enviarBienvenida = false;
+      console.log('ℹ️  Bienvenida suprimida (cooldown 10 min)');
+    }
+    fs2.writeFileSync(_INICIO_COOLDOWN_KEY, String(Date.now()));
+  } catch(_) {}
 
-    // Leer acumulado del mes desde Supabase (sin Chrome)
-    let barraMsg = '';
+  if (_enviarBienvenida) {
     try {
-      const datosPOS = await db.obtenerDatosPOS({ desde: inicioMes, hasta: hoyFecha });
-      const totalMes = datosPOS.reduce((s, d) => s + (d.total_dia || 0), 0);
-      const pct      = Math.min(100, Math.round((totalMes / META) * 100));
-      const llenas   = Math.round(pct / 10);
-      const barra    = '🟢'.repeat(llenas) + '⚪'.repeat(10 - llenas);
-      const emoji    = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
-      const diasMes  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-      const diasTrans = new Date().getDate();
-      barraMsg = `\n${emoji} *Meta del mes:*\n${barra} ${pct}%\n` +
-                 `💰 $${totalMes.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n` +
-                 `⏳ Día ${diasTrans} de ${diasMes}\n`;
-    } catch(_) {}
+      const ahora   = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' });
+      const modo    = USE_WEBHOOK ? 'Webhook' : 'Polling';
+      const META    = parseInt(process.env.META_MENSUAL) || 10000000;
 
-    const msg = `🟢 *Chu está activo*\n\n` +
-                `🕐 ${ahora}\n` +
-                `⚙️ Modo: ${modo}\n` +
-                barraMsg +
-                `\n/diagnostico — Estado del sistema\n` +
-                `/reiniciar — Reparar VectorPOS/Chrome\n\n` +
-                agente.mensajeBienvenida();
-    await bot.sendMessage(ADMIN_ID, msg, { parse_mode: 'Markdown' });
-  } catch(e) {
-    console.log('ℹ️  Sin mensaje de bienvenida:', e.message);
+      // Barra del mes desde Supabase (sin Chrome)
+      let barraMsg = '';
+      try {
+        const datosPOS = await db.obtenerDatosPOS({ desde: monitor.fechaInicioMes(), hasta: monitor.fechaHoy() });
+        const totalMes = datosPOS.reduce((s, d) => s + (d.total_dia || 0), 0);
+        if (totalMes > 0) {
+          const pct    = Math.min(100, Math.round((totalMes / META) * 100));
+          const llenas = Math.round(pct / 10);
+          const barra  = '🟢'.repeat(llenas) + '⚪'.repeat(10 - llenas);
+          const emoji  = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
+          const diasMes   = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+          const diasTrans = new Date().getDate();
+          barraMsg = `\n${emoji} *Meta del mes:*\n${barra} ${pct}%\n` +
+                     `💰 $${totalMes.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n` +
+                     `⏳ Día ${diasTrans} de ${diasMes}\n`;
+        } else {
+          barraMsg = `\n📊 *Meta del mes:* usa /mes para ver el acumulado\n`;
+        }
+      } catch(_) {}
+
+      await bot.sendMessage(ADMIN_ID,
+        `🟢 *Chu está activo*\n\n🕐 ${ahora}\n⚙️ Modo: ${modo}\n` +
+        barraMsg +
+        `\n/diagnostico — Estado  /reiniciar — Reparar\n\n` +
+        agente.mensajeBienvenida(),
+        { parse_mode: 'Markdown' }
+      );
+    } catch(e) {
+      console.log('ℹ️  Sin mensaje de bienvenida:', e.message);
+    }
   }
 
   // ── Reporte matutino diario a las 8 AM ──
