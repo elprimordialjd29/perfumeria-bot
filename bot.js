@@ -573,17 +573,23 @@ async function postIniciar() {
     console.log('ℹ️  Sin mensaje de bienvenida:', e.message);
   }
 
-  // Ping de vida cada 4 horas (para saber que el bot sigue activo)
+  // ── Reporte matutino diario a las 8 AM ──
+  let _ultimoReporteDia = -1;
   setInterval(async () => {
     try {
-      const uptime = Math.floor(process.uptime() / 60);
-      const ahora  = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' });
-      await bot.sendMessage(ADMIN_ID,
-        `💓 *Chu sigue activo*\n⏱ Uptime: ${uptime} min\n🕐 ${ahora}`,
-        { parse_mode: 'Markdown' }
-      );
+      const hora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
+      const diaHoy = hora.getDate();
+      if (hora.getHours() === 8 && hora.getMinutes() < 2 && diaHoy !== _ultimoReporteDia) {
+        _ultimoReporteDia = diaHoy;
+        const diag  = await monitor.generarMensajeDiagnostico();
+        const fecha = hora.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+        await bot.sendMessage(ADMIN_ID,
+          `☀️ *Buenos días — ${fecha}*\n\n${diag}\n\n${agente.mensajeBienvenida()}`,
+          { parse_mode: 'Markdown' }
+        );
+      }
     } catch(_) {}
-  }, 4 * 60 * 60 * 1000); // cada 4 horas
+  }, 60 * 1000); // revisar cada minuto
 
   console.log('✅ ¡Chu ACTIVO!');
 }
