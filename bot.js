@@ -557,17 +557,37 @@ async function postIniciar() {
     console.log('⚠️  Comandos no registrados:', e.message);
   }
 
-  // Notificación de inicio con timestamp
+  // Notificación de inicio con timestamp + barra de meta del mes
   try {
-    const ahora = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' });
-    const modo  = USE_WEBHOOK ? 'Webhook' : 'Polling';
-    const msg   = `🟢 *Chu está activo*\n\n` +
-                  `🕐 Hora: ${ahora}\n` +
-                  `⚙️ Modo: ${modo}\n\n` +
-                  `Comandos de control:\n` +
-                  `• /diagnostico — Estado del sistema\n` +
-                  `• /reiniciar — Reparar VectorPOS/Chrome\n\n` +
-                  agente.mensajeBienvenida();
+    const ahora   = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota' });
+    const modo    = USE_WEBHOOK ? 'Webhook' : 'Polling';
+    const inicioMes = monitor.fechaInicioMes();
+    const hoyFecha  = monitor.fechaHoy();
+    const META      = parseInt(process.env.META_MENSUAL) || 10000000;
+
+    // Leer acumulado del mes desde Supabase (sin Chrome)
+    let barraMsg = '';
+    try {
+      const datosPOS = await db.obtenerDatosPOS({ desde: inicioMes, hasta: hoyFecha });
+      const totalMes = datosPOS.reduce((s, d) => s + (d.total_dia || 0), 0);
+      const pct      = Math.min(100, Math.round((totalMes / META) * 100));
+      const llenas   = Math.round(pct / 10);
+      const barra    = '🟢'.repeat(llenas) + '⚪'.repeat(10 - llenas);
+      const emoji    = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
+      const diasMes  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+      const diasTrans = new Date().getDate();
+      barraMsg = `\n${emoji} *Meta del mes:*\n${barra} ${pct}%\n` +
+                 `💰 $${totalMes.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n` +
+                 `⏳ Día ${diasTrans} de ${diasMes}\n`;
+    } catch(_) {}
+
+    const msg = `🟢 *Chu está activo*\n\n` +
+                `🕐 ${ahora}\n` +
+                `⚙️ Modo: ${modo}\n` +
+                barraMsg +
+                `\n/diagnostico — Estado del sistema\n` +
+                `/reiniciar — Reparar VectorPOS/Chrome\n\n` +
+                agente.mensajeBienvenida();
     await bot.sendMessage(ADMIN_ID, msg, { parse_mode: 'Markdown' });
   } catch(e) {
     console.log('ℹ️  Sin mensaje de bienvenida:', e.message);
@@ -577,19 +597,37 @@ async function postIniciar() {
   let _ultimoReporteDia = -1;
   setInterval(async () => {
     try {
-      const hora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
+      const hora   = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
       const diaHoy = hora.getDate();
       if (hora.getHours() === 8 && hora.getMinutes() < 2 && diaHoy !== _ultimoReporteDia) {
         _ultimoReporteDia = diaHoy;
         const diag  = await monitor.generarMensajeDiagnostico();
         const fecha = hora.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+        const META  = parseInt(process.env.META_MENSUAL) || 10000000;
+        const inicioMes = monitor.fechaInicioMes();
+        const hoyFecha  = monitor.fechaHoy();
+
+        let barraMsg = '';
+        try {
+          const datosPOS = await db.obtenerDatosPOS({ desde: inicioMes, hasta: hoyFecha });
+          const totalMes = datosPOS.reduce((s, d) => s + (d.total_dia || 0), 0);
+          const pct      = Math.min(100, Math.round((totalMes / META) * 100));
+          const llenas   = Math.round(pct / 10);
+          const barra    = '🟢'.repeat(llenas) + '⚪'.repeat(10 - llenas);
+          const emoji    = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
+          const diasMes  = new Date(hora.getFullYear(), hora.getMonth() + 1, 0).getDate();
+          barraMsg = `\n${emoji} *Meta del mes:*\n${barra} ${pct}%\n` +
+                     `💰 $${totalMes.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n` +
+                     `⏳ Día ${diaHoy} de ${diasMes}\n`;
+        } catch(_) {}
+
         await bot.sendMessage(ADMIN_ID,
-          `☀️ *Buenos días — ${fecha}*\n\n${diag}\n\n${agente.mensajeBienvenida()}`,
+          `☀️ *Buenos días — ${fecha}*\n${barraMsg}\n${diag}\n\n${agente.mensajeBienvenida()}`,
           { parse_mode: 'Markdown' }
         );
       }
     } catch(_) {}
-  }, 60 * 1000); // revisar cada minuto
+  }, 60 * 1000);
 
   console.log('✅ ¡Chu ACTIVO!');
 }
