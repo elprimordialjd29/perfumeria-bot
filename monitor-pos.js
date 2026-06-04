@@ -85,6 +85,46 @@ function _notificar(msg) {
 }
 
 // ──────────────────────────────────────────────
+// WATCHDOG — prueba Chrome cada 5 min y repara si falla
+// Si no puede reparar, reinicia el proceso automáticamente
+// ──────────────────────────────────────────────
+let _watchdogFallos = 0;
+const _MAX_WATCHDOG_FALLOS = 3;
+
+async function _watchdogChrome() {
+  if (_enRecuperacionRecursos) return; // ya hay recuperación en curso
+  let browser = null;
+  try {
+    await _matarChromesZombie();
+    browser = await puppeteer.launch({
+      headless: true, args: [
+        '--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu',
+        '--disable-dev-shm-usage', '--no-zygote', '--single-process',
+        '--disable-extensions', '--mute-audio',
+      ],
+      protocolTimeout: 30000, timeout: 25000,
+    });
+    await browser.close();
+    if (_watchdogFallos > 0) {
+      console.log('✅ Watchdog: Chrome recuperado');
+      _notificar('✅ *Chrome recuperado automáticamente*\nEl bot vuelve a funcionar con VectorPOS.');
+    }
+    _watchdogFallos = 0;
+  } catch(e) {
+    if (browser) try { await browser.close(); } catch(_) {}
+    _watchdogFallos++;
+    console.warn(`⚠️ Watchdog Chrome fallo ${_watchdogFallos}/${_MAX_WATCHDOG_FALLOS}: ${e.message}`);
+    if (_watchdogFallos >= _MAX_WATCHDOG_FALLOS) {
+      console.error('🔁 Watchdog: reiniciando proceso...');
+      try { _notificar('🔁 *Reiniciando automáticamente*\nChrome no responde. El bot vuelve en ~30 seg.'); } catch(_) {}
+      setTimeout(() => process.exit(1), 3000);
+    }
+  }
+}
+
+setInterval(_watchdogChrome, 5 * 60 * 1000); // cada 5 minutos
+
+// ──────────────────────────────────────────────
 // LIMPIEZA PREVENTIVA cada 30 min
 // Mata zombies Chrome antes de que acumulen y agoten PIDs
 // ──────────────────────────────────────────────
@@ -100,16 +140,13 @@ setInterval(async () => {
 // Reinicia antes de que Chrome colapse por acumulación de recursos
 // ──────────────────────────────────────────────
 setInterval(() => {
-  const ahora = new Date();
-  const hora  = new Date(ahora.toLocaleString('en-US', { timeZone: 'America/Bogota' }));
+  const hora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
   if (hora.getHours() === 3 && hora.getMinutes() < 2) {
     console.log('🌙 Reinicio preventivo diario 3 AM...');
-    try {
-      _notificar('🌙 *Reinicio preventivo 3 AM*\nEl bot se reinicia para mantener Chrome saludable.\nVuelve en ~30 segundos.');
-    } catch(_) {}
+    try { _notificar('🌙 *Reinicio preventivo 3 AM*\nMantenimiento automático. Vuelvo en ~30 segundos.'); } catch(_) {}
     setTimeout(() => process.exit(0), 3000);
   }
-}, 60 * 1000); // revisar cada minuto
+}, 60 * 1000);
 
 // ──────────────────────────────────────────────
 // SEMÁFORO — máximo 1 Chromium a la vez en Railway
