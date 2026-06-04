@@ -288,6 +288,15 @@ async function obtenerEstadoSemana(desde, hasta) {
   return dias;
 }
 
+async function guardarConfig(key, value) {
+  await getSupabase().from('config').upsert([{ key, value }], { onConflict: 'key' });
+}
+
+async function leerConfig(key) {
+  const { data } = await getSupabase().from('config').select('value').eq('key', key).single();
+  return data?.value || null;
+}
+
 module.exports = {
   registrarVenta,
   obtenerVentas,
@@ -311,4 +320,6 @@ module.exports = {
   marcarContenidoPublicado,
   obtenerEstadoContenido,
   obtenerEstadoSemana,
+  guardarConfig,
+  leerConfig,
 };
