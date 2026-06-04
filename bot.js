@@ -577,11 +577,13 @@ async function postIniciar() {
       const modo    = USE_WEBHOOK ? 'Webhook' : 'Polling';
       const META    = parseInt(process.env.META_MENSUAL) || 10000000;
 
-      // Barra del mes desde Supabase (sin Chrome)
+      // Barra del mes — leer acumulado guardado por VectorPOS (sin Chrome)
       let barraMsg = '';
       try {
-        const datosPOS = await db.obtenerDatosPOS({ desde: monitor.fechaInicioMes(), hasta: monitor.fechaHoy() });
-        const totalMes = datosPOS.reduce((s, d) => s + (d.total_dia || 0), 0);
+        const mesActual = monitor.fechaHoy().slice(0, 7); // "2026-06"
+        const raw = await db.leerConfig('mes_acumulado');
+        const cached = raw ? JSON.parse(raw) : null;
+        const totalMes = (cached && cached.mes === mesActual) ? cached.total : 0;
         if (totalMes > 0) {
           const pct    = Math.min(100, Math.round((totalMes / META) * 100));
           const llenas = Math.round(pct / 10);
@@ -591,9 +593,9 @@ async function postIniciar() {
           const diasTrans = new Date().getDate();
           barraMsg = `\n${emoji} *Meta del mes:*\n${barra} ${pct}%\n` +
                      `💰 $${totalMes.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n` +
-                     `⏳ Día ${diasTrans} de ${diasMes}\n`;
+                     `⏳ Día ${diasTrans} de ${diasMes} · _actualizado ${cached.fecha}_\n`;
         } else {
-          barraMsg = `\n📊 *Meta del mes:* usa /mes para ver el acumulado\n`;
+          barraMsg = `\n📊 *Meta del mes:* usa /mes para actualizar\n`;
         }
       } catch(_) {}
 
@@ -625,16 +627,18 @@ async function postIniciar() {
 
         let barraMsg = '';
         try {
-          const datosPOS = await db.obtenerDatosPOS({ desde: inicioMes, hasta: hoyFecha });
-          const totalMes = datosPOS.reduce((s, d) => s + (d.total_dia || 0), 0);
-          const pct      = Math.min(100, Math.round((totalMes / META) * 100));
-          const llenas   = Math.round(pct / 10);
-          const barra    = '🟢'.repeat(llenas) + '⚪'.repeat(10 - llenas);
-          const emoji    = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
-          const diasMes  = new Date(hora.getFullYear(), hora.getMonth() + 1, 0).getDate();
-          barraMsg = `\n${emoji} *Meta del mes:*\n${barra} ${pct}%\n` +
-                     `💰 $${totalMes.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n` +
-                     `⏳ Día ${diaHoy} de ${diasMes}\n`;
+          const mesActual = monitor.fechaHoy().slice(0, 7);
+          const raw = await db.leerConfig('mes_acumulado');
+          const cached = raw ? JSON.parse(raw) : null;
+          const totalMes = (cached && cached.mes === mesActual) ? cached.total : 0;
+          const pct    = Math.min(100, Math.round((totalMes / META) * 100));
+          const llenas = Math.round(pct / 10);
+          const barra  = '🟢'.repeat(llenas) + '⚪'.repeat(10 - llenas);
+          const emoji  = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
+          const diasMes = new Date(hora.getFullYear(), hora.getMonth() + 1, 0).getDate();
+          barraMsg = totalMes > 0
+            ? `\n${emoji} *Meta del mes:*\n${barra} ${pct}%\n💰 $${totalMes.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n⏳ Día ${diaHoy} de ${diasMes}\n`
+            : `\n📊 *Meta del mes:* usa /mes para actualizar\n`;
         } catch(_) {}
 
         await bot.sendMessage(ADMIN_ID,
