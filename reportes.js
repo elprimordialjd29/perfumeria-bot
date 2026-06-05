@@ -508,6 +508,23 @@ async function detectarNuevaVenta() {
 
     // Calcular cuánto es la nueva venta
     const nuevaVenta = totalActual - ultimoTotalConocido;
+
+    // Deduplicación: si ya notificamos este mismo total en los últimos 5 min, omitir
+    try {
+      const rawDedup = await db.leerConfig('ultima_notif_venta');
+      if (rawDedup) {
+        const dedup = JSON.parse(rawDedup);
+        const hace5min = Date.now() - 5 * 60 * 1000;
+        if (dedup.total === totalActual && dedup.ts > hace5min) {
+          console.log(`🔕 Notificación venta duplicada suprimida (total=$${totalActual})`);
+          return;
+        }
+      }
+    } catch(_) {}
+
+    // Marcar como notificado ANTES de enviar para evitar que otra instancia lo haga también
+    await db.guardarConfig('ultima_notif_venta', JSON.stringify({ total: totalActual, ts: Date.now(), fecha: hoy }));
+
     await db.actualizarConfig({
       ultimo_total_ventas: String(totalActual),
       ultima_fecha_ventas: hoy,
