@@ -290,6 +290,8 @@ const MENU_ACCIONES = {
   '32': '[PLAN_REDES]',
   '33': '[CAPTACION_CLIENTES]',
   '34': '[TIKTOK_VIRAL]',
+  '35': '[DIFUSION_HOY]',
+  '36': '[GUION_STORIES]',
   // ── ADMIN ──
   'r':  '[REQUERIMIENTO]',
   'R':  '[REQUERIMIENTO]',
@@ -604,6 +606,8 @@ async function ejecutarAccion(rawOriginal) {
     if (raw.startsWith('[PLAN_REDES_IA]')) return await planContenidoIA();
     if (raw.startsWith('[CAPTACION_CLIENTES]')) return await planCaptacionClientes();
     if (raw.startsWith('[TIKTOK_VIRAL]')) return await ideasViralTikTok();
+    if (raw.startsWith('[DIFUSION_HOY]')) return await mensajesDifusion();
+    if (raw.startsWith('[GUION_STORIES]')) return await guionStories();
     if (raw.startsWith('[CONTENIDO_MARCAR:')) {
       const red = raw.match(/\[CONTENIDO_MARCAR:(\w+)\]/)?.[1];
       if (red) return await marcarContenidoDirecto(red);
@@ -1597,12 +1601,19 @@ async function checklistContenidoHoyConMenu() {
     reply_markup: {
       inline_keyboard: [
         [
-          { text: '📋 Plan esta semana',    callback_data: 'redes_plan_actual' },
-          { text: '📋 Plan próxima semana', callback_data: 'redes_plan_proxima' },
+          { text: '📋 Plan esta semana',     callback_data: 'redes_plan_actual' },
+          { text: '📋 Plan próxima semana',  callback_data: 'redes_plan_proxima' },
         ],
         [
-          { text: '🔄 Otro plan (IA)',      callback_data: 'redes_plan_ia' },
-          { text: '📤 Reenviar plan actual', callback_data: 'redes_plan_actual' },
+          { text: '🔄 Plan IA (creativo)',   callback_data: 'redes_plan_ia' },
+          { text: '🎯 Campaña clientes',     callback_data: 'redes_captacion' },
+        ],
+        [
+          { text: '📢 Difusión WhatsApp',    callback_data: 'redes_difusion' },
+          { text: '📲 Stories de hoy',       callback_data: 'redes_stories' },
+        ],
+        [
+          { text: '🎵 Ideas TikTok viral',   callback_data: 'redes_tiktok' },
         ],
       ],
     },
@@ -1787,6 +1798,115 @@ Responde en español colombiano con energía TikTok, emojis. SIN precios. Usa "v
   } catch(e) {
     console.error('Error ideasViralTikTok:', e.message);
     return `❌ No pude generar las ideas TikTok: _${e.message?.substring(0,120) || 'error desconocido'}_`;
+  }
+}
+
+async function mensajesDifusion() {
+  const hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
+  const prompt = `Eres el community manager de SALMA PERFUM, perfumería en Valledupar, Colombia. Vende perfumes originales (Dior, Chanel, YSL, Lattafa, etc.), versiones inspiradas (dupes 1.1), esencias a granel y envases personalizados.
+
+Hoy es ${hoy}. Crea 5 mensajes de difusión de WhatsApp listos para copiar y enviar a grupos y contactos. El objetivo: que la gente que recibe el mensaje VENGA A COMPRAR o PIDA UNO.
+
+Cada mensaje debe ser:
+- Diferente en tono y enfoque (curiosidad, urgencia, educación, testimonio, oferta)
+- Máximo 5 líneas, corto y directo
+- Terminar con CTA claro: número de WhatsApp, "ven a la tienda" o "escríbenos"
+- En español colombiano informal y cálido
+- SIN precios (el precio se da por privado)
+- NO usar "copia" ni "réplica" → usar "versión inspirada" o "dupe"
+
+Estructura de cada mensaje:
+📍 *Mensaje [N] — [Enfoque]*
+[Texto del mensaje listo para pegar]
+---
+
+Enfoques que DEBES cubrir:
+1. Curiosidad: empieza con una pregunta o dato sorprendente sobre perfumes
+2. Urgencia/escasez: algo que se está agotando o es de temporada
+3. Educación: tip útil sobre cómo elegir o aplicar perfume
+4. Testimonio: voz de un cliente satisfecho (ficticio pero creíble)
+5. Directo a vender: oferta del día o combo sin precio
+
+Responde SOLO los 5 mensajes, sin introducción ni conclusión.`;
+
+  try {
+    const resp = await claude.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 1500,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const texto = resp.content[0].text.trim();
+    return `📢 *MENSAJES DE DIFUSIÓN — ${hoy}*\n_Copia y pega directo en tus grupos_\n\n${texto}`;
+  } catch(e) {
+    console.error('Error mensajesDifusion:', e.message);
+    return `❌ No pude generar los mensajes: _${e.message?.substring(0,100)}_`;
+  }
+}
+
+async function guionStories() {
+  const hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
+  const prompt = `Eres experto en Instagram Stories para negocios de moda/belleza. Eres el community manager de SALMA PERFUM, perfumería en Valledupar, Colombia. Vende perfumes originales, versiones inspiradas (dupes), esencias a granel y envases.
+
+Hoy es ${hoy}. Crea un guión completo de Instagram Stories para publicar HOY. El objetivo: enganche, interacción y que la gente escriba por privado o venga a la tienda.
+
+Genera una secuencia de 6 stories:
+
+*Story 1 — GANCHO* (primeros 3 segundos deciden si siguen viendo)
+- Fondo sugerido (color/imagen)
+- Texto principal (máx 8 palabras, grande)
+- Sticker o GIF sugerido
+
+*Story 2 — VALOR/EDUCACIÓN*
+- Contenido: tip, dato curioso o mito sobre perfumes
+- Formato: texto sobre imagen o carrusel corto
+- Sticker de música sugerido
+
+*Story 3 — INTERACCIÓN* (aumenta el alcance del algoritmo)
+- Tipo: encuesta / pregunta / desliza / quiz
+- Pregunta exacta
+- Opciones si aplica
+
+*Story 4 — PRODUCTO DEL DÍA*
+- Qué mostrar (tipo de perfume o esencia, sin nombrar precio)
+- Descripción sensorial (2-3 líneas evocadoras)
+- Texto overlay sugerido
+
+*Story 5 — PRUEBA SOCIAL*
+- Screenshot o testimonio de cliente (ficticio pero real)
+- Cómo presentarlo visualmente
+
+*Story 6 — CTA CIERRE*
+- Llamado a la acción claro
+- Cómo llegar o contactar
+- Sticker de enlace/DM/ubicación
+
+Responde en español colombiano, con emojis, concreto y listo para producir. SIN precios. Usa "versión inspirada" en vez de "réplica". Máximo 500 palabras.`;
+
+  try {
+    const resp = await claude.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 2000,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const texto = resp.content[0].text.trim();
+    const LIMITE = 3800;
+    if (texto.length <= LIMITE) {
+      return `📲 *GUIÓN DE STORIES — ${hoy}*\n_SALMA PERFUM_\n\n${texto}`;
+    }
+    const partes = [];
+    let actual = `📲 *GUIÓN DE STORIES — ${hoy}*\n_SALMA PERFUM_\n\n`;
+    for (const linea of texto.split('\n')) {
+      if ((actual + linea + '\n').length > LIMITE) {
+        partes.push(actual);
+        actual = '_(continuación)_\n\n';
+      }
+      actual += linea + '\n';
+    }
+    partes.push(actual);
+    return { tipo: 'mensajes', partes };
+  } catch(e) {
+    console.error('Error guionStories:', e.message);
+    return `❌ No pude generar el guión: _${e.message?.substring(0,100)}_`;
   }
 }
 
@@ -3305,8 +3425,9 @@ function mensajeMenu() {
 
     `📸 *REDES SOCIALES*\n` +
     `23·Checklist hoy  24·Plan semana\n` +
-    `31·🔄 Otro plan  32·📤 Plan actual\n` +
-    `33·🎯 Campaña clientes  34·🎵 Ideas TikTok viral\n\n` +
+    `31·🔄 Plan IA  32·📤 Plan actual\n` +
+    `33·🎯 Campaña clientes  34·🎵 Ideas TikTok\n` +
+    `35·📢 Difusión WhatsApp  36·📲 Stories hoy\n\n` +
 
     `⚙️ *ADMIN*  R·Requerimiento  V·Ver reqs  E·Excel\n\n` +
 
@@ -3316,4 +3437,4 @@ function mensajeMenu() {
   );
 }
 
-module.exports = { procesarMensaje, activarEsperaEleccion, mensajeBienvenida, exportarExcelMes, planContenidoSemana, planContenidoIA, planCaptacionClientes, ideasViralTikTok };
+module.exports = { procesarMensaje, activarEsperaEleccion, mensajeBienvenida, exportarExcelMes, planContenidoSemana, planContenidoIA, planCaptacionClientes, ideasViralTikTok, mensajesDifusion, guionStories };
