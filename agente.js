@@ -1620,6 +1620,28 @@ async function checklistContenidoHoyConMenu() {
   };
 }
 
+async function llamarIA(prompt, maxTokens = 2500) {
+  // Intenta Claude Haiku primero, cae a Groq si falla
+  try {
+    const resp = await claude.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: maxTokens,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    return resp.content[0].text.trim();
+  } catch(e) {
+    if (groq) {
+      const gr = await groq.chat.completions.create({
+        model: 'llama-3.3-70b-versatile',
+        max_tokens: maxTokens,
+        messages: [{ role: 'user', content: prompt }],
+      });
+      return gr.choices[0]?.message?.content?.trim() || '';
+    }
+    throw e;
+  }
+}
+
 async function planContenidoIA() {
   const hoy = new Date();
   const diaSemana = hoy.getDay();
@@ -1663,14 +1685,8 @@ Días: ${diasSemana.join(', ')}
 Responde en español colombiano natural, con emojis, formato limpio. SIN precios. SIN mencionar réplica como "copia", usar "versión inspirada" o "dupe".`;
 
   try {
-    const resp = await claude.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 4000,
-      messages: [{ role: 'user', content: prompt }],
-    });
-    const texto = resp.content[0].text.trim();
+    const texto = await llamarIA(prompt, 4000);
 
-    // Dividir en partes si es muy largo
     const LIMITE = 3800;
     if (texto.length <= LIMITE) {
       return `🔄 *PLAN ALTERNATIVO IA — ${semLabel}*\n_SALMA PERFUM_\n\n${texto}`;
@@ -1723,12 +1739,7 @@ Genera una campaña completa con:
 Responde en español colombiano natural, con emojis, concreto y accionable. SIN precios genéricos. Usa "versión inspirada" en vez de "copia/réplica". Máximo 600 palabras.`;
 
   try {
-    const resp = await claude.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2500,
-      messages: [{ role: 'user', content: prompt }],
-    });
-    const texto = resp.content[0].text.trim();
+    const texto = await llamarIA(prompt, 2500);
     const LIMITE = 3800;
     if (texto.length <= LIMITE) {
       return `🎯 *CAMPAÑA CAPTACIÓN DE CLIENTES*\n_SALMA PERFUM — ${hoy}_\n\n${texto}`;
@@ -1774,12 +1785,7 @@ Ideas que DEBES incluir en los 5 videos (cubre todas):
 Responde en español colombiano con energía TikTok, emojis. SIN precios. Usa "versión inspirada" o "dupe" en vez de "copia/réplica". Máximo 700 palabras.`;
 
   try {
-    const resp = await claude.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2500,
-      messages: [{ role: 'user', content: prompt }],
-    });
-    const texto = resp.content[0].text.trim();
+    const texto = await llamarIA(prompt, 2500);
     const LIMITE = 3800;
     if (texto.length <= LIMITE) {
       return `🎵 *5 IDEAS TikTok VIRAL*\n_SALMA PERFUM — ${hoy}_\n\n${texto}`;
@@ -1830,12 +1836,7 @@ Enfoques que DEBES cubrir:
 Responde SOLO los 5 mensajes, sin introducción ni conclusión.`;
 
   try {
-    const resp = await claude.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 1500,
-      messages: [{ role: 'user', content: prompt }],
-    });
-    const texto = resp.content[0].text.trim();
+    const texto = await llamarIA(prompt, 1500);
     return `📢 *MENSAJES DE DIFUSIÓN — ${hoy}*\n_Copia y pega directo en tus grupos_\n\n${texto}`;
   } catch(e) {
     console.error('Error mensajesDifusion:', e.message);
@@ -1883,12 +1884,7 @@ Genera una secuencia de 6 stories:
 Responde en español colombiano, con emojis, concreto y listo para producir. SIN precios. Usa "versión inspirada" en vez de "réplica". Máximo 500 palabras.`;
 
   try {
-    const resp = await claude.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 2000,
-      messages: [{ role: 'user', content: prompt }],
-    });
-    const texto = resp.content[0].text.trim();
+    const texto = await llamarIA(prompt, 2000);
     const LIMITE = 3800;
     if (texto.length <= LIMITE) {
       return `📲 *GUIÓN DE STORIES — ${hoy}*\n_SALMA PERFUM_\n\n${texto}`;
