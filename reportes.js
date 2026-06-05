@@ -777,17 +777,33 @@ async function manejarCallbackContenido(bot, callbackQuery) {
   const data = callbackQuery.data;
 
   // ── Botones de plan de redes ──
-  if (data === 'redes_plan_actual' || data === 'redes_plan_proxima' || data === 'redes_plan_ia') {
-    await bot.answerCallbackQuery(callbackQuery.id, { text: data === 'redes_plan_ia' ? '🔄 Generando plan alternativo con IA...' : '⏳ Generando plan...' });
+  const redesBotones = ['redes_plan_actual','redes_plan_proxima','redes_plan_ia','redes_captacion','redes_difusion','redes_stories','redes_tiktok'];
+  if (redesBotones.includes(data)) {
+    const textos = {
+      redes_plan_ia:     '🔄 Generando plan creativo con IA...',
+      redes_captacion:   '🎯 Generando campaña de captación...',
+      redes_difusion:    '📢 Generando mensajes de difusión...',
+      redes_stories:     '📲 Generando guión de stories...',
+      redes_tiktok:      '🎵 Generando ideas TikTok viral...',
+    };
+    await bot.answerCallbackQuery(callbackQuery.id, { text: textos[data] || '⏳ Generando...' });
     const chatId = callbackQuery.message.chat.id;
-    const { planContenidoSemana, planContenidoIA } = require('./agente');
+    const agente = require('./agente');
     try {
       let respuesta;
       if (data === 'redes_plan_ia') {
-        respuesta = await planContenidoIA();
+        respuesta = await agente.planContenidoIA();
+      } else if (data === 'redes_captacion') {
+        respuesta = await agente.planCaptacionClientes();
+      } else if (data === 'redes_difusion') {
+        respuesta = await agente.mensajesDifusion();
+      } else if (data === 'redes_stories') {
+        respuesta = await agente.guionStories();
+      } else if (data === 'redes_tiktok') {
+        respuesta = await agente.ideasViralTikTok();
       } else {
         const offset = data === 'redes_plan_proxima' ? 7 : 0;
-        respuesta = await planContenidoSemana(offset);
+        respuesta = await agente.planContenidoSemana(offset);
       }
       if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
         for (const parte of respuesta.partes) {
@@ -801,7 +817,7 @@ async function manejarCallbackContenido(bot, callbackQuery) {
       }
     } catch(e) {
       console.error('Error plan redes callback:', e.message);
-      await bot.sendMessage(chatId, '❌ No pude generar el plan. Intenta de nuevo.');
+      await bot.sendMessage(chatId, '❌ No pude generar el contenido. Intenta de nuevo.');
     }
     return true;
   }
