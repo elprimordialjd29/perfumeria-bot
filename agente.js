@@ -288,6 +288,10 @@ const MENU_ACCIONES = {
   '24': '[CONTENIDO_SEMANA]',
   '31': '[PLAN_REDES_IA]',
   '32': '[PLAN_REDES]',
+  '33': '[CAPTACION_CLIENTES]',
+  '34': '[TIKTOK_VIRAL]',
+  '35': '[DIFUSION_HOY]',
+  '36': '[GUION_STORIES]',
   // ── ADMIN ──
   'r':  '[REQUERIMIENTO]',
   'R':  '[REQUERIMIENTO]',
@@ -600,6 +604,10 @@ async function ejecutarAccion(rawOriginal) {
     if (raw.startsWith('[PLAN_REDES_PROXIMA]')) return await planContenidoSemana(7);
     if (raw.startsWith('[PLAN_REDES]')) return await planContenidoSemana(0);
     if (raw.startsWith('[PLAN_REDES_IA]')) return await planContenidoIA();
+    if (raw.startsWith('[CAPTACION_CLIENTES]')) return await planCaptacionClientes();
+    if (raw.startsWith('[TIKTOK_VIRAL]')) return await ideasViralTikTok();
+    if (raw.startsWith('[DIFUSION_HOY]')) return await mensajesDifusion();
+    if (raw.startsWith('[GUION_STORIES]')) return await guionStories();
     if (raw.startsWith('[CONTENIDO_MARCAR:')) {
       const red = raw.match(/\[CONTENIDO_MARCAR:(\w+)\]/)?.[1];
       if (red) return await marcarContenidoDirecto(red);
@@ -1593,12 +1601,19 @@ async function checklistContenidoHoyConMenu() {
     reply_markup: {
       inline_keyboard: [
         [
-          { text: '📋 Plan esta semana',    callback_data: 'redes_plan_actual' },
-          { text: '📋 Plan próxima semana', callback_data: 'redes_plan_proxima' },
+          { text: '📋 Plan esta semana',     callback_data: 'redes_plan_actual' },
+          { text: '📋 Plan próxima semana',  callback_data: 'redes_plan_proxima' },
         ],
         [
-          { text: '🔄 Otro plan (IA)',      callback_data: 'redes_plan_ia' },
-          { text: '📤 Reenviar plan actual', callback_data: 'redes_plan_actual' },
+          { text: '🔄 Plan IA (creativo)',   callback_data: 'redes_plan_ia' },
+          { text: '🎯 Campaña clientes',     callback_data: 'redes_captacion' },
+        ],
+        [
+          { text: '📢 Difusión WhatsApp',    callback_data: 'redes_difusion' },
+          { text: '📲 Stories de hoy',       callback_data: 'redes_stories' },
+        ],
+        [
+          { text: '🎵 Ideas TikTok viral',   callback_data: 'redes_tiktok' },
         ],
       ],
     },
@@ -1622,18 +1637,30 @@ async function planContenidoIA() {
     diasSemana.push(`${DIAS_LABEL[d.getDay()]} ${d.getDate()}/${d.getMonth()+1}`);
   }
 
-  const prompt = `Eres community manager de SALMA PERFUM, perfumería en Valledupar, Colombia. Vende perfumes originales y réplicas 1.1, esencias a granel, y envases.
+  const prompt = `Eres experto en marketing digital y community manager de SALMA PERFUM, perfumería en Valledupar, Colombia. Vende: perfumes originales (Dior, Chanel, YSL, etc.), réplicas 1.1 de alta calidad, esencias a granel y envases personalizados.
 
-Genera un plan de contenido DIFERENTE Y CREATIVO para la semana ${semLabel} con ideas frescas que no sean las típicas.
+OBJETIVO: Generar contenido que CONVIERTA seguidores en compradores y traiga clientes NUEVOS.
+
+Genera un plan CREATIVO Y ESTRATÉGICO para la semana ${semLabel}.
+
+ESTRATEGIAS QUE DEBES USAR (varía cada día):
+• Comparación "réplica vs original" (precio/calidad)
+• Hook de curiosidad: "El perfume que usa [tipo de persona exitosa]..."
+• Prueba social: "Clientes que llevan X meses comprando..."
+• FOMO/urgencia: stock limitado, oferta de la semana
+• Educación: cómo elegir esencia según personalidad/ocasión
+• TikTok: videos tipo "unboxing", "¿cuánto dura?", "reacción de mi pareja", "perfume para entrevista de trabajo"
+• Storytelling local: "En Valledupar con este calor..."
+• CTA directo: siempre terminar con cómo comprar (WhatsApp/tienda)
 
 Para cada día incluye:
-- 📱 WhatsApp (mensaje corto de ventas, máx 3 líneas)
-- 📸 Instagram (tipo de publicación + idea + copy corto con hashtags)
-- 🎵 TikTok (solo lunes, miércoles, viernes y sábado — idea de video corto)
+📱 WhatsApp: mensaje directo de venta (2-3 líneas, con CTA "escríbenos" o "ven a la tienda")
+📸 Instagram: tipo (Reel/Foto/Carrusel/Historia) + idea específica + copy con 5 hashtags locales+nicho
+🎵 TikTok (Lun/Mié/Vie/Sáb): hook de los primeros 3 segundos + idea del video + audio sugerido
 
 Días: ${diasSemana.join(', ')}
 
-Sé creativo, usa tendencias actuales, storytelling, humor suave, comparaciones con celebridades/ocasiones. Responde en español, formato limpio con emojis.`;
+Responde en español colombiano natural, con emojis, formato limpio. SIN precios. SIN mencionar réplica como "copia", usar "versión inspirada" o "dupe".`;
 
   try {
     const resp = await claude.messages.create({
@@ -1662,6 +1689,224 @@ Sé creativo, usa tendencias actuales, storytelling, humor suave, comparaciones 
   } catch(e) {
     console.error('Error planContenidoIA:', e.message, e.status, e.error);
     return `❌ No pude generar el plan alternativo: _${e.message?.substring(0,120) || 'error desconocido'}_`;
+  }
+}
+
+async function planCaptacionClientes() {
+  const hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
+  const prompt = `Eres experto en marketing y ventas para SALMA PERFUM, perfumería en Valledupar, Colombia. Vende perfumes originales, versiones inspiradas (dupes) de alta calidad, esencias a granel y envases personalizados.
+
+OBJETIVO: Crear una campaña concreta para atraer CLIENTES NUEVOS esta semana (hoy es ${hoy}).
+
+Genera una campaña completa con:
+
+1. 🎯 *ESTRATEGIA CENTRAL* (1 gancho principal que diferencie la tienda de la competencia)
+
+2. 📱 *MENSAJES PARA DIFUSIÓN WHATSAPP* (3 mensajes diferentes para reenviar a grupos/contactos)
+   - Mensaje 1: Curiosidad/educación ("Sabías que...")
+   - Mensaje 2: Oferta/incentivo de primera compra
+   - Mensaje 3: Testimonio/confianza ("Nuestros clientes dicen...")
+
+3. 📸 *ESTRATEGIA INSTAGRAM PARA NUEVOS SEGUIDORES*
+   - 2 ideas de Reel viral que atraigan gente que no nos sigue todavía
+   - 1 historia interactiva (encuesta/pregunta para enganchar)
+
+4. 🤝 *REFERIDOS Y BOCA A BOCA*
+   - 1 mecánica sencilla de referidos (cómo incentivas a clientes actuales a traer amigos)
+
+5. 🏙️ *ACCIONES LOCALES VALLEDUPAR*
+   - 2 ideas para captar clientes presenciales (ferias, alianzas con negocios, etc.)
+
+6. 📊 *MÉTRICA DE ÉXITO*
+   - Cómo medir si la campaña funcionó esta semana
+
+Responde en español colombiano natural, con emojis, concreto y accionable. SIN precios genéricos. Usa "versión inspirada" en vez de "copia/réplica". Máximo 600 palabras.`;
+
+  try {
+    const resp = await claude.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 2500,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const texto = resp.content[0].text.trim();
+    const LIMITE = 3800;
+    if (texto.length <= LIMITE) {
+      return `🎯 *CAMPAÑA CAPTACIÓN DE CLIENTES*\n_SALMA PERFUM — ${hoy}_\n\n${texto}`;
+    }
+    const partes = [];
+    let actual = `🎯 *CAMPAÑA CAPTACIÓN DE CLIENTES*\n_SALMA PERFUM_\n\n`;
+    for (const linea of texto.split('\n')) {
+      if ((actual + linea + '\n').length > LIMITE) {
+        partes.push(actual);
+        actual = '_(continuación)_\n\n';
+      }
+      actual += linea + '\n';
+    }
+    partes.push(actual);
+    return { tipo: 'mensajes', partes };
+  } catch(e) {
+    console.error('Error planCaptacionClientes:', e.message);
+    return `❌ No pude generar la campaña: _${e.message?.substring(0,120) || 'error desconocido'}_`;
+  }
+}
+
+async function ideasViralTikTok() {
+  const hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
+  const prompt = `Eres experto en TikTok para negocios y community manager de SALMA PERFUM, perfumería en Valledupar, Colombia. Vende perfumes originales, versiones inspiradas (dupes 1.1), esencias a granel y envases.
+
+OBJETIVO: Generar 5 ideas de videos TikTok con alto potencial viral para atraer CLIENTES NUEVOS (hoy es ${hoy}).
+
+Para cada video incluye:
+🎬 *TÍTULO del video* (menos de 60 caracteres, gancho potente)
+⚡ *HOOK* (primeros 3 segundos exactos — qué se ve y qué se dice)
+📋 *GUIÓN RESUMIDO* (qué pasa en el video, máx 5 pasos)
+🎵 *AUDIO SUGERIDO* (canción trending o tipo de audio que funciona)
+🏷️ *3 HASHTAGS CLAVE*
+📈 *POR QUÉ VA A VIRAL* (1 línea)
+
+Ideas que DEBES incluir en los 5 videos (cubre todas):
+- Un "rate my smell" o reacción de alguien al oler el perfume por primera vez
+- Comparación directa dupe vs original (sin mencionar precio, solo emoción y duración)
+- "Perfume según tu vibes" (test de personalidad con 3-4 opciones)
+- Tutorial: cómo mezclar esencias para crear TU propio perfume único
+- Storytelling: "Cómo empezamos en Valledupar" o un día en la perfumería
+
+Responde en español colombiano con energía TikTok, emojis. SIN precios. Usa "versión inspirada" o "dupe" en vez de "copia/réplica". Máximo 700 palabras.`;
+
+  try {
+    const resp = await claude.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 2500,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const texto = resp.content[0].text.trim();
+    const LIMITE = 3800;
+    if (texto.length <= LIMITE) {
+      return `🎵 *5 IDEAS TikTok VIRAL*\n_SALMA PERFUM — ${hoy}_\n\n${texto}`;
+    }
+    const partes = [];
+    let actual = `🎵 *5 IDEAS TikTok VIRAL*\n_SALMA PERFUM_\n\n`;
+    for (const linea of texto.split('\n')) {
+      if ((actual + linea + '\n').length > LIMITE) {
+        partes.push(actual);
+        actual = '_(continuación)_\n\n';
+      }
+      actual += linea + '\n';
+    }
+    partes.push(actual);
+    return { tipo: 'mensajes', partes };
+  } catch(e) {
+    console.error('Error ideasViralTikTok:', e.message);
+    return `❌ No pude generar las ideas TikTok: _${e.message?.substring(0,120) || 'error desconocido'}_`;
+  }
+}
+
+async function mensajesDifusion() {
+  const hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
+  const prompt = `Eres el community manager de SALMA PERFUM, perfumería en Valledupar, Colombia. Vende perfumes originales (Dior, Chanel, YSL, Lattafa, etc.), versiones inspiradas (dupes 1.1), esencias a granel y envases personalizados.
+
+Hoy es ${hoy}. Crea 5 mensajes de difusión de WhatsApp listos para copiar y enviar a grupos y contactos. El objetivo: que la gente que recibe el mensaje VENGA A COMPRAR o PIDA UNO.
+
+Cada mensaje debe ser:
+- Diferente en tono y enfoque (curiosidad, urgencia, educación, testimonio, oferta)
+- Máximo 5 líneas, corto y directo
+- Terminar con CTA claro: número de WhatsApp, "ven a la tienda" o "escríbenos"
+- En español colombiano informal y cálido
+- SIN precios (el precio se da por privado)
+- NO usar "copia" ni "réplica" → usar "versión inspirada" o "dupe"
+
+Estructura de cada mensaje:
+📍 *Mensaje [N] — [Enfoque]*
+[Texto del mensaje listo para pegar]
+---
+
+Enfoques que DEBES cubrir:
+1. Curiosidad: empieza con una pregunta o dato sorprendente sobre perfumes
+2. Urgencia/escasez: algo que se está agotando o es de temporada
+3. Educación: tip útil sobre cómo elegir o aplicar perfume
+4. Testimonio: voz de un cliente satisfecho (ficticio pero creíble)
+5. Directo a vender: oferta del día o combo sin precio
+
+Responde SOLO los 5 mensajes, sin introducción ni conclusión.`;
+
+  try {
+    const resp = await claude.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 1500,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const texto = resp.content[0].text.trim();
+    return `📢 *MENSAJES DE DIFUSIÓN — ${hoy}*\n_Copia y pega directo en tus grupos_\n\n${texto}`;
+  } catch(e) {
+    console.error('Error mensajesDifusion:', e.message);
+    return `❌ No pude generar los mensajes: _${e.message?.substring(0,100)}_`;
+  }
+}
+
+async function guionStories() {
+  const hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
+  const prompt = `Eres experto en Instagram Stories para negocios de moda/belleza. Eres el community manager de SALMA PERFUM, perfumería en Valledupar, Colombia. Vende perfumes originales, versiones inspiradas (dupes), esencias a granel y envases.
+
+Hoy es ${hoy}. Crea un guión completo de Instagram Stories para publicar HOY. El objetivo: enganche, interacción y que la gente escriba por privado o venga a la tienda.
+
+Genera una secuencia de 6 stories:
+
+*Story 1 — GANCHO* (primeros 3 segundos deciden si siguen viendo)
+- Fondo sugerido (color/imagen)
+- Texto principal (máx 8 palabras, grande)
+- Sticker o GIF sugerido
+
+*Story 2 — VALOR/EDUCACIÓN*
+- Contenido: tip, dato curioso o mito sobre perfumes
+- Formato: texto sobre imagen o carrusel corto
+- Sticker de música sugerido
+
+*Story 3 — INTERACCIÓN* (aumenta el alcance del algoritmo)
+- Tipo: encuesta / pregunta / desliza / quiz
+- Pregunta exacta
+- Opciones si aplica
+
+*Story 4 — PRODUCTO DEL DÍA*
+- Qué mostrar (tipo de perfume o esencia, sin nombrar precio)
+- Descripción sensorial (2-3 líneas evocadoras)
+- Texto overlay sugerido
+
+*Story 5 — PRUEBA SOCIAL*
+- Screenshot o testimonio de cliente (ficticio pero real)
+- Cómo presentarlo visualmente
+
+*Story 6 — CTA CIERRE*
+- Llamado a la acción claro
+- Cómo llegar o contactar
+- Sticker de enlace/DM/ubicación
+
+Responde en español colombiano, con emojis, concreto y listo para producir. SIN precios. Usa "versión inspirada" en vez de "réplica". Máximo 500 palabras.`;
+
+  try {
+    const resp = await claude.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 2000,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    const texto = resp.content[0].text.trim();
+    const LIMITE = 3800;
+    if (texto.length <= LIMITE) {
+      return `📲 *GUIÓN DE STORIES — ${hoy}*\n_SALMA PERFUM_\n\n${texto}`;
+    }
+    const partes = [];
+    let actual = `📲 *GUIÓN DE STORIES — ${hoy}*\n_SALMA PERFUM_\n\n`;
+    for (const linea of texto.split('\n')) {
+      if ((actual + linea + '\n').length > LIMITE) {
+        partes.push(actual);
+        actual = '_(continuación)_\n\n';
+      }
+      actual += linea + '\n';
+    }
+    partes.push(actual);
+    return { tipo: 'mensajes', partes };
+  } catch(e) {
+    console.error('Error guionStories:', e.message);
+    return `❌ No pude generar el guión: _${e.message?.substring(0,100)}_`;
   }
 }
 
@@ -3180,7 +3425,9 @@ function mensajeMenu() {
 
     `📸 *REDES SOCIALES*\n` +
     `23·Checklist hoy  24·Plan semana\n` +
-    `31·🔄 Otro plan  32·📤 Plan actual\n\n` +
+    `31·🔄 Plan IA  32·📤 Plan actual\n` +
+    `33·🎯 Campaña clientes  34·🎵 Ideas TikTok\n` +
+    `35·📢 Difusión WhatsApp  36·📲 Stories hoy\n\n` +
 
     `⚙️ *ADMIN*  R·Requerimiento  V·Ver reqs  E·Excel\n\n` +
 
@@ -3190,4 +3437,4 @@ function mensajeMenu() {
   );
 }
 
-module.exports = { procesarMensaje, activarEsperaEleccion, mensajeBienvenida, exportarExcelMes, planContenidoSemana, planContenidoIA };
+module.exports = { procesarMensaje, activarEsperaEleccion, mensajeBienvenida, exportarExcelMes, planContenidoSemana, planContenidoIA, planCaptacionClientes, ideasViralTikTok, mensajesDifusion, guionStories };
