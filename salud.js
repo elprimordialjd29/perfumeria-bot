@@ -349,20 +349,46 @@ function revisarAlertas() {
 }
 
 // ── Latido: saber si el bot se cayó y cuánto tiempo ──
+// Cada copia de Chu firma su latido: al cambiar de versión Railway enciende la nueva ANTES de
+// apagar la vieja, y sin la firma eso parecía una caída.
+const INSTANCIA = `${process.env.RAILWAY_DEPLOYMENT_ID || 'local'}:${process.pid}:${Math.random().toString(36).slice(2, 7)}`;
+let latidoListo = false; // no se escribe hasta revisar cómo terminó la copia anterior
+
 async function latido() {
-  if (!estadoBD.ok) return;
-  try { await bd().guardarConfig('salud_latido', new Date().toISOString()); } catch {}
+  if (!estadoBD.ok || !latidoListo) return;
+  try { await bd().guardarConfig('salud_latido', JSON.stringify({ id: INSTANCIA, fecha: new Date().toISOString() })); } catch {}
 }
+function leerLatido(raw) {
+  if (!raw) return null;
+  try { const j = JSON.parse(raw); if (j && j.fecha) return j; } catch { /* formato viejo: solo la fecha */ }
+  return { id: null, fecha: raw };
+}
+const leerSalida = raw => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
 
 async function revisarArranque() {
-  if (!conBD()) return;
+  if (!conBD()) { latidoListo = true; return; }
   try {
-    const [ultimo, salidaRaw] = await Promise.all([bd().leerConfig('salud_latido'), bd().leerConfig('salud_salida')]);
-    const salida = salidaRaw ? JSON.parse(salidaRaw) : null;
-    await bd().guardarConfig('salud_salida', '');
+    const [latidoRaw, salidaRaw] = await Promise.all([bd().leerConfig('salud_latido'), bd().leerConfig('salud_salida')]);
+    const ultimo = leerLatido(latidoRaw);
+    let salida = leerSalida(salidaRaw);
     if (!ultimo) return;
-    const ultimoMs = new Date(ultimo).getTime();
-    const limpio = salida && new Date(salida.fecha).getTime() >= ultimoMs - 2 * MINUTO;
+    const ultimoMs = new Date(ultimo.fecha).getTime();
+    let limpio = salida && new Date(salida.fecha).getTime() >= ultimoMs - 2 * MINUTO;
+    // Latido reciente sin salida: ¿la versión anterior sigue encendida? Se espera a ver si vuelve a latir.
+    if (!limpio && ARRANQUE.getTime() - ultimoMs < 3 * MINUTO) {
+      await new Promise(r => setTimeout(r, 75 * 1000));
+      const [l2, s2] = await Promise.all([bd().leerConfig('salud_latido'), bd().leerConfig('salud_salida')]);
+      const otro = leerLatido(l2);
+      salida = leerSalida(s2) || salida;
+      const sigueViva = otro && otro.id !== INSTANCIA && new Date(otro.fecha).getTime() > ultimoMs;
+      if (sigueViva || (salida && new Date(salida.fecha).getTime() >= ultimoMs - 2 * MINUTO)) {
+        await bd().guardarConfig('salud_salida', '');
+        await evento('reinicio', 'Versión nueva de Chu', 'Railway encendió la versión nueva antes de apagar la anterior: Chu no estuvo fuera.', 0);
+        console.log('🩺 Arranque: cambio de versión sin tiempo fuera');
+        return;
+      }
+    }
+    await bd().guardarConfig('salud_salida', '');
     const desdeMs = limpio ? new Date(salida.fecha).getTime() : ultimoMs;
     const fuera = (ARRANQUE.getTime() - desdeMs) / 1000;
     const hora = d => new Date(d).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' });
@@ -375,6 +401,7 @@ async function revisarArranque() {
         'Railway lo volvió a encender solo y ya está funcionando. _Si pasa seguido, revisa la pestaña Estado._');
     }
   } catch (e) { console.error('🩺 arranque:', e.message); }
+  finally { latidoListo = true; await latido(); }
 }
 
 /** Antes de apagarse (SIGTERM de Railway): deja anotado que fue un apagado limpio. */
@@ -429,7 +456,7 @@ async function iniciar({ notificar } = {}) {
   tomarMuestra();
   await probarBD();
   await cargarConsumo();
-  await revisarArranque();
+  revisarArranque(); // puede esperar 75 s a la versión anterior: no frena el arranque
   const m = memoria();
   console.log(`🩺 Estado: memoria ${Math.round(m.usado / MB)} MB${m.limite ? ` de ${Math.round(m.limite / MB)} MB` : ''} (${m.fuente}), ` +
     `CPU por ${cpuUsadoUs().fuente}, ${nucleosLimite()} núcleo(s), base de datos ${estadoBD.ok ? 'OK' : 'sin conexión'}`);
