@@ -349,7 +349,7 @@ function montar(app, { agente, estadisticas, graficas }) {
   app.get('/api/panel/alertas', soloAdmin, async (req, res) => {
     try {
       res.set('Cache-Control', 'no-store');
-      res.json(await require('./asistente').briefing());
+      res.json(await require('./asistente').briefing({ alInstante: true }));
     } catch (e) {
       console.error('🌐 Panel alertas:', e.message);
       res.status(503).json({ error: 'No pude armar las alertas ahora. Intenta en un minuto.' });

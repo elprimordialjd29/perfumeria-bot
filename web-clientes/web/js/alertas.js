@@ -11,7 +11,9 @@ let enCurso = null, ultimo = null;
 export function pedirAlertas({ fresco = false } = {}) {
   if (!fresco && ultimo && Date.now() - ultimo.ts < 60000) return Promise.resolve(ultimo.datos);
   if (enCurso) return enCurso;
-  enCurso = pedirBot('/api/panel/alertas').then((r) => r.json()).then((d) => {
+  // Si Chu no contesta en 30 s, se avisa en vez de quedarse cargando
+  const tarde = new Promise((_, no) => setTimeout(() => no(new Error('Chu está tardando en responder.')), 30000));
+  enCurso = Promise.race([pedirBot('/api/panel/alertas').then((r) => r.json()), tarde]).then((d) => {
     ultimo = { ts: Date.now(), datos: d };
     try { localStorage.setItem(CLAVE, JSON.stringify({ ...d, guardadoEn: Date.now() })); } catch { /* nada */ }
     return d;
@@ -27,7 +29,7 @@ const CLASE = { Agotado: 'agotado', Crítico: 'critico', Bajo: 'bajo' };
 
 export function tarjetaAlertas(h) {
   const cuerpo = h('div', { class: 'aviso-cuerpo' }, h('div', { class: 'esqueleto aviso-esqueleto' }));
-  const pie = h('p', { class: 'aviso-pie' });
+  const pie = h('p', { class: 'aviso-pie' }, h('span', { class: 'punto girando', 'aria-hidden': 'true' }), 'Revisando metas, inventario y lo más vendido…');
   const escuchar = h('button', { type: 'button', class: 'secundario chico', hidden: !vozDisponible(), 'aria-label': 'Escuchar el resumen' }, '🔊 Escúchalo');
   const tarjeta = h('section', { class: 'tarjeta-aviso', 'aria-labelledby': 'titulo-aviso' },
     h('div', { class: 'aviso-cabecera' },
@@ -93,12 +95,12 @@ export function tarjetaAlertas(h) {
     try {
       const d = await pedirAlertas({ fresco });
       pintar(d);
-      // Inventario o lo más vendido todavía no llegan: se vuelve a preguntar en 30 s
-      if (d.actualizando || d.edad?.topSeg == null || d.edad?.inventarioSeg == null) sondeo = setTimeout(() => { if (tarjeta.isConnected) cargar(true); }, 30000);
+      // Inventario o lo más vendido todavía no llegan (VectorPOS tarda ~1 min): se vuelve a preguntar
+      if (d.actualizando || d.edad?.topSeg == null || d.edad?.inventarioSeg == null) sondeo = setTimeout(() => { if (tarjeta.isConnected) cargar(true); }, d.actualizando ? 10000 : 30000);
     } catch (err) {
       if (!datos) cuerpo.replaceChildren(h('p', { class: 'aviso-nota' }, err.message));
-      pie.textContent = 'No pude actualizar las alertas. Reintento en un minuto.';
-      sondeo = setTimeout(() => { if (tarjeta.isConnected) cargar(true); }, 60000);
+      pie.textContent = `${err.message} Reintento en 20 s.`;
+      sondeo = setTimeout(() => { if (tarjeta.isConnected) cargar(true); }, 20000);
     }
   }
 

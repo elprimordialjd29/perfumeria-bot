@@ -209,14 +209,17 @@ async function actualizar({ inv = true, top = true } = {}) {
 
 const ORDEN_ESTADO = { Agotado: 0, Crítico: 1, Bajo: 2 };
 
-/** Junta todo. Responde con lo que haya; si algo está viejo lo actualiza por detrás (o espera si `esperar`). */
-async function briefing({ esperar = false } = {}) {
+/**
+ * Junta todo. Responde con lo que haya; si algo está viejo lo actualiza por detrás.
+ * `esperar`: espera hasta 90 s lo nuevo. `alInstante`: nunca espera (la página vuelve a preguntar sola).
+ */
+async function briefing({ esperar = false, alInstante = false } = {}) {
   const g = await cargarGuardado();
   const viejoInv = !g.inv || Date.now() - g.inv.at > INV_MAX_MS;
   const viejoTop = !g.top || Date.now() - g.top.at > TOP_MAX_MS;
   if (viejoInv || viejoTop) {
     const p = actualizar({ inv: viejoInv, top: viejoTop });
-    if (esperar || (!g.inv && !g.top)) await Promise.race([p, new Promise(r => setTimeout(r, esperar ? 90000 : 45000))]).catch(() => {});
+    if (!alInstante && (esperar || (!g.inv && !g.top))) await Promise.race([p, new Promise(r => setTimeout(r, esperar ? 90000 : 45000))]).catch(() => {});
     else p.catch(() => {});
   }
 
