@@ -166,6 +166,7 @@ const _MAX_BROWSERS = 1;
 const _browserQueue = [];
 let _browserAdquiridoEn = null;   // timestamp de la última adquisición
 let _ultimoError = null;          // último error registrado para diagnóstico
+let _ultimoLoginOk = null;        // último ingreso correcto a VectorPOS (pestaña Estado)
 let _enRecuperacionRecursos = false; // evita iniciar múltiples bucles de recuperación
 let _fallosChromeSeguidos = 0;    // contador de "Cannot fork" consecutivos
 const _MAX_FALLOS_ANTES_REINICIO = 3; // reiniciar tras 3 fallos seguidos rápidos
@@ -426,6 +427,8 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
       throw new Error('Credenciales inválidas de VectorPOS');
     }
 
+    _ultimoLoginOk = new Date().toISOString();
+    require('./salud').marcar('vectorpos', true, 'ingreso correcto');
     return { browser, page };
   } catch (e) {
     // Cerrar browser solo si llegó a lanzarse
@@ -443,6 +446,7 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
     else if (/spawn|ENOMEM|Cannot fork/i.test(msg))            tipo = 'recursos';
 
     _ultimoError = { tipo, mensaje: msg, fecha: new Date().toISOString(), intentos };
+    if (tipo !== 'ocupado') require('./salud').marcar('vectorpos', false, `${tipo}: ${msg.slice(0, 160)}`);
     console.error(`❌ VectorPOS [${tipo}] intento ${intentos + 1}:`, msg);
 
     // ── Tabla de auto-reparación por tipo de error ──
@@ -2655,8 +2659,17 @@ async function generarMensajeDiagnostico() {
   return lines.join('\n');
 }
 
+function estadoPOS() {
+  const cola = _browserQueue.length;
+  return {
+    enUso: _browserSlots, cola, ultimoLoginOk: _ultimoLoginOk, ultimoError: _ultimoError,
+    chrome: _browserSlots ? `en uso${cola ? ` · ${cola} consulta(s) esperando` : ''}` : 'libre',
+  };
+}
+
 module.exports = {
   BASE,
+  estadoPOS,
   _loginApp,
   ventasDiariasRecientes,
   monitorearVentasDiarias,

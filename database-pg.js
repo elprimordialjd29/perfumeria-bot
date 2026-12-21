@@ -156,5 +156,5 @@ async function probar() {
 module.exports = {
   registrarVenta, importarVenta, obtenerVentas, guardarDatosPOS, obtenerDatosPOS,
   agregarProducto, obtenerProductos, guardarConfig, leerConfig,
-  todasConfig, configPorPrefijo, configPorClaves, probar,
+  todasConfig, configPorPrefijo, configPorClaves, probar, q,
 };

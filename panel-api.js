@@ -10,6 +10,8 @@
  *   GET /api/panel/informe/:op     → el mismo informe que da Telegram (texto + gráficas)
  *   POST /api/panel/chat {texto}   → hablarle a Chu por escrito (igual que en Telegram)
  *   POST /api/panel/voz (audio)    → nota de voz: Chu la escucha y responde
+ *   GET /api/panel/salud           → estado del bot, del servidor, la base y los servicios
+ *   GET /instalar/salud.sh         → monitor del servidor (se instala con curl … | sudo bash)
  *
  * Variables opcionales:
  *   CLIENTES_API_URL  servidor de clientes (por defecto https://207-180-243-127.sslip.io)
@@ -201,6 +203,25 @@ function montar(app, { agente, estadisticas, graficas }) {
       console.error('🌐 Panel inventario:', e.message);
       res.status(503).json({ error: 'No pude leer el inventario de VectorPOS ahora.' });
     }
+  });
+
+  // ── Estado del bot, del servidor y de los servicios (pestaña «Estado») ──
+  app.get('/api/panel/salud', soloAdmin, async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const r = await require('./salud').resumen();
+      const dominio = process.env.WEBHOOK_URL || process.env.RAILWAY_PUBLIC_DOMAIN || '';
+      res.json({ ...r, instalar: dominio ? `curl -fsSL https://${dominio}/instalar/salud.sh | sudo bash` : null });
+    } catch (e) {
+      console.error('🌐 Panel salud:', e.message);
+      res.status(503).json({ error: 'No pude leer el estado ahora.' });
+    }
+  });
+
+  // Monitor del servidor (script sin claves: la clave de la base la lee del propio servidor)
+  app.get('/instalar/salud.sh', (req, res) => {
+    res.type('text/plain; charset=utf-8').set('Cache-Control', 'no-store')
+      .sendFile(require('path').join(__dirname, 'panel', 'servidor', 'salud.sh'));
   });
 
   // ── Hablarle a Chu desde la página (texto o voz) ──

@@ -1,0 +1,78 @@
+/* Pestaña «Estado»: salud de Chu, el servidor, la base de datos y los servicios */
+.estado-vista { display: grid; gap: .9rem; padding-bottom: 2rem; }
+.estado-acciones { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.estado-intro { margin: -.4rem 0 0; color: var(--suave); }
+.estado-cuerpo { display: grid; gap: .9rem; }
+/* En pantallas anchas: dos columnas tipo mosaico (cada tarjeta con su alto) */
+@media (min-width: 900px) {
+  .estado-cuerpo { display: block; columns: 2; column-gap: .9rem; }
+  .estado-cuerpo > * { break-inside: avoid; margin-bottom: .9rem; }
+  .estado-cuerpo > .estado-general { column-span: all; }
+}
+
+/* Resumen general */
+.estado-general { display: flex; gap: .9rem; align-items: flex-start; padding: 1rem 1.15rem; border-radius: var(--radio); background: var(--superficie); border: 1px solid var(--linea); }
+.estado-general strong { font-family: var(--display); font-weight: 400; font-size: 1.45rem; line-height: 1.2; display: block; }
+.estado-general p, .estado-general ul { margin: .3rem 0 0; color: var(--suave); }
+.estado-general ul { padding-left: 1.1rem; color: var(--tinta); }
+.estado-general-icono { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; font-size: 1.1rem; font-weight: 700; }
+.estado-general.ok { border-color: rgba(48, 209, 88, .35); background: linear-gradient(135deg, rgba(48, 209, 88, .12), var(--superficie) 55%); }
+.estado-general.ok .estado-general-icono { background: rgba(48, 209, 88, .18); color: var(--verde); }
+.estado-general.aviso { border-color: rgba(255, 159, 10, .45); background: linear-gradient(135deg, rgba(255, 159, 10, .13), var(--superficie) 55%); }
+.estado-general.aviso .estado-general-icono { background: rgba(255, 159, 10, .2); color: #FF9F0A; }
+.estado-general.grave { border-color: rgba(255, 69, 58, .5); background: linear-gradient(135deg, rgba(255, 69, 58, .15), var(--superficie) 55%); }
+.estado-general.grave .estado-general-icono { background: rgba(255, 69, 58, .22); color: var(--rojo); }
+
+/* Tarjetas */
+.estado-tarjeta { background: var(--superficie); border-radius: var(--radio); padding: 1rem 1.1rem 1.1rem; display: grid; gap: .8rem; min-width: 0; }
+.estado-tarjeta-cab { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.estado-tarjeta h2 { font-size: 1.2rem; }
+.estado-tarjeta h3 { margin: 0 0 .4rem; font-size: .82rem; font-weight: 600; color: var(--suave); letter-spacing: .02em; text-transform: uppercase; }
+.estado-tarjeta p { margin: 0; }
+
+.chip-estado { display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .6rem; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; background: var(--superficie-2); color: var(--tinta); }
+.chip-estado.ok span { color: var(--verde); }
+.chip-estado.aviso span { color: #FF9F0A; }
+.chip-estado.grave { background: rgba(255, 69, 58, .16); }
+.chip-estado.grave span { color: var(--rojo); }
+.chip-estado.nada span { color: var(--suave); }
+
+.estado-filas { display: grid; gap: .1rem; }
+.estado-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; align-items: baseline; padding: .42rem 0; border-bottom: 1px solid var(--linea); }
+.estado-fila span { color: var(--suave); }
+.estado-fila strong { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.estado-fila small { grid-column: 1 / -1; color: var(--suave); font-size: .8rem; }
+.estado-barra { height: 8px; border-radius: 999px; background: var(--superficie-2); margin: .35rem 0 .25rem; overflow: hidden; }
+.estado-barra span { display: block; height: 100%; border-radius: 999px; background: #BF9724; }
+.estado-barra.alta span { background: #FF9F0A; }
+
+.estado-graficas { display: grid; gap: .6rem; }
+.estado-grafica { margin: 0; display: grid; gap: .25rem; }
+.estado-grafica figcaption { font-size: .82rem; font-weight: 600; color: var(--suave); }
+
+.estado-lista ul, .estado-servicios, .estado-eventos { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.estado-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; padding: .35rem 0; border-bottom: 1px solid var(--linea); }
+.estado-lista li small { color: var(--suave); width: 100%; padding-left: .2rem; }
+.estado-servicios li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .65rem; align-items: start; padding: .45rem 0; border-bottom: 1px solid var(--linea); }
+.estado-servicios small, .estado-eventos small { display: block; color: var(--suave); font-size: .82rem; overflow-wrap: anywhere; }
+
+.estado-eventos li { display: grid; grid-template-columns: 1.9rem minmax(0, 1fr); gap: .6rem; align-items: start; padding: .45rem 0; border-bottom: 1px solid var(--linea); }
+.ev-icono { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--superficie-2); font-weight: 700; }
+.ev-caida .ev-icono { color: var(--rojo); background: rgba(255, 69, 58, .16); }
+.ev-alerta .ev-icono { color: #FF9F0A; }
+.ev-resuelto .ev-icono { color: var(--verde); }
+.ev-reinicio .ev-icono { color: var(--suave); }
+
+.estado-comando { display: grid; gap: .5rem; }
+.estado-comando code { display: block; padding: .7rem .8rem; border-radius: 10px; background: var(--papel); border: 1px solid var(--linea); font-size: .82rem; overflow-wrap: anywhere; user-select: all; }
+.estado-comando button { justify-self: start; }
+
+@media (max-width: 767px) {
+
+  .estado-vista .rep-cabecera { flex-wrap: wrap; align-items: center; margin-bottom: .25rem; }
+  .estado-general strong { font-size: 1.25rem; }
+  /* Barra de abajo con 6 pestañas: todas caben hasta en celulares de 320 px */
+  .pestanas { padding-left: .25rem; padding-right: .25rem; gap: .1rem; }
+  .pestanas a { flex: 1 1 0; min-width: 0; padding: .35rem .1rem; font-size: .7rem; }
+  .pestanas a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

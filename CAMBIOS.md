@@ -127,3 +127,17 @@
 - Si falla antes de guardar, lo dice («No se guardó nada»); si falla después de tocar «Registrar compra», pide revisar VectorPOS antes de repetir para no duplicar.
 - Un gasto que en realidad es mercancía pasa solo a compra. Aprende proveedor, medio y productos de cada compra registrada.
 - Probado completo contra una imitación de la página de compras; falta la primera prueba real (hacer una pequeña).
+
+## Pestaña «Estado»: servidor, bot, consumo y caídas (21 dic 2026, noche)
+
+- Nueva pestaña **Estado** en la página (solo administrador), se actualiza sola cada 30 s:
+  - **Chu (Railway)**: encendido desde, memoria, procesador, Chrome de VectorPOS, caídas/reinicios de 7 días, gráficas de 24 h.
+  - **Servidor 207.180.243.127**: procesador, RAM, disco, carga, encendido, apps de Docker (encendida/apagada) y servicios (postgresql, docker, nginx…), gráficas de 24 h.
+  - **Base de datos**: tiempo de respuesta, tamaño, conexiones.
+  - **Servicios**: Telegram, VectorPOS, IA (Groq), voz (Whisper), histórico, página de clientes; si fallan, desde cuándo y cuándo funcionaron por última vez.
+  - **Consumo de Railway del mes**: lo que lleva y lo que costará al cerrar el mes frente a los US$5 del plan (estimado; exacto si se pone `RAILWAY_API_TOKEN`).
+  - **Historial**: caídas (con cuánto tiempo estuvo fuera), reinicios, avisos y cuándo se resolvieron.
+- Bot: `salud.js` mide cada minuto y guarda un latido; al arrancar sabe si se cayó de golpe o fue un reinicio normal de Railway.
+- **Avisos por Telegram** solo de problemas reales (una vez, y otra cuando se resuelve): Chu se cayó, servidor o base de datos sin responder, servidor sin reportar, disco ≥ 90 %, RAM del servidor ≥ 92 %, memoria de Chu ≥ 90 %, página de clientes caída.
+- **Monitor del servidor** (`panel/servidor/salud.sh`): se instala una sola vez con `curl -fsSL https://<Chu>/instalar/salud.sh | sudo bash`. Solo lee (no toca otras apps); guarda una medición por minuto en `salud_muestras` (se borran a los 15 días).
+- `GET /api/panel/salud` (administrador) y `GET /instalar/salud.sh` (script sin claves).

@@ -31,6 +31,7 @@ async function transcribir(buffer, nombre = 'voz.ogg', reintento = false) {
       prompt: vocab.slice(0, 800), // ayuda a escribir bien nombres de productos y personas
       temperature: 0,
     });
+    require('./salud').marcar('voz', true, MODELO_VOZ);
     return (r.text || '').trim();
   } catch (e) {
     // Modelo de voz que ya no existe: tomo uno de la lista real de Groq
@@ -38,6 +39,7 @@ async function transcribir(buffer, nombre = 'voz.ogg', reintento = false) {
       const l = await require('./ia').modelosDisponibles(true).catch(() => null);
       if (l?.voz.length && l.voz[0] !== MODELO_VOZ) { MODELO_VOZ = l.voz[0]; return transcribir(buffer, nombre, true); }
     }
+    require('./salud').marcar('voz', false, e?.status === 429 ? 'límite gratis alcanzado' : e?.message);
     throw e;
   }
 }

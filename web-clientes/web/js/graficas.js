@@ -220,3 +220,51 @@ export const ventasPorMes = (filas, W) => columnas(filas.map((f) => ({ nombre: f
   'Ventas por mes', 'total del mes', W);
 
 export { pesos, pesosCorto, fechaLarga };
+
+/**
+ * Línea de las últimas 24 h (pestaña Estado): CPU o memoria de una máquina.
+ * puntos: [[ms, valor|null], ...]. Corta la línea donde faltan datos (equipo apagado).
+ */
+export function lineaTiempo(puntos, { max, formato, etiqueta, unidad = '' }, W = 560) {
+  const H = 150, x0 = 46, x1 = W - 10, y0 = 12, y1 = H - 26;
+  const fin = Date.now(), ini = fin - 24 * 3600e3;
+  const datos = puntos.filter((p) => p[0] >= ini && p[1] != null);
+  const tope = max ?? techo(Math.max(1, ...datos.map((p) => p[1])));
+  const xDe = (t) => x0 + ((x1 - x0) * (t - ini)) / (fin - ini);
+  const yDe = (v) => y1 - ((y1 - y0) * Math.min(v, tope)) / tope;
+  const svg = lienzo(W, H, etiqueta);
+  for (let i = 0; i <= 2; i++) {
+    const y = y1 - ((y1 - y0) * i) / 2;
+    svg.append(s('line', { x1: x0, x2: x1, y1: y, y2: y, stroke: C.grilla, 'stroke-width': 1 }));
+    if (i) svg.append(texto(x0 - 6, y + 4, formato((tope / 2) * i), { 'text-anchor': 'end' }));
+  }
+  const horaDe = (t) => new Date(t).toLocaleTimeString('es-CO', { hour: 'numeric', timeZone: 'America/Bogota' }).replace(/\s?a\.\s?m\./, ' am').replace(/\s?p\.\s?m\./, ' pm');
+  for (const h of [24, 18, 12, 6]) svg.append(texto(xDe(fin - h * 3600e3), H - 8, horaDe(fin - h * 3600e3), { 'text-anchor': h === 24 ? 'start' : 'middle' }));
+  svg.append(texto(x1, H - 8, 'ahora', { 'text-anchor': 'end' }));
+  if (!datos.length) {
+    svg.append(texto((x0 + x1) / 2, (y0 + y1) / 2, 'Aún sin datos: se llena con el tiempo', { 'text-anchor': 'middle' }));
+    return svg;
+  }
+  // Tramos continuos (un hueco de más de 25 min = equipo apagado o sin reportar)
+  const tramos = [];
+  let tramo = [];
+  for (const p of datos) {
+    if (tramo.length && p[0] - tramo[tramo.length - 1][0] > 25 * 60e3) { tramos.push(tramo); tramo = []; }
+    tramo.push(p);
+  }
+  tramos.push(tramo);
+  for (const t of tramos) {
+    const d = t.map((p, i) => `${i ? 'L' : 'M'}${xDe(p[0]).toFixed(1)},${yDe(p[1]).toFixed(1)}`).join(' ');
+    if (t.length > 1) svg.append(s('path', { d: `${d} L${xDe(t[t.length - 1][0]).toFixed(1)},${y1} L${xDe(t[0][0]).toFixed(1)},${y1} Z`, fill: C.dato, opacity: .16 }));
+    svg.append(s('path', { d, fill: 'none', stroke: C.dato, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  }
+  const u = datos[datos.length - 1];
+  svg.append(s('circle', { cx: xDe(u[0]), cy: yDe(u[1]), r: 4, fill: C.fuerte, stroke: C.fondo, 'stroke-width': 2 }));
+  // Zonas de lectura: una por punto, del ancho del espacio entre puntos
+  const ancho = Math.max(4, (x1 - x0) / Math.max(datos.length, 1));
+  for (const p of datos) {
+    const cuando = new Date(p[0]).toLocaleString('es-CO', { timeZone: 'America/Bogota', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    svg.append(zona({ x: xDe(p[0]) - ancho / 2, y: y0, width: ancho, height: y1 - y0 }, cuando, formato(p[1]) + unidad));
+  }
+  return svg;
+}

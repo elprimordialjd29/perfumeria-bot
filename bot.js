@@ -532,6 +532,9 @@ async function iniciar() {
           if (primera || !ok || errorTg) {
             console.log(`🔎 Webhook: ${ok ? 'OK' : info.url ? 'apunta a OTRA dirección' : 'BORRADO'} · pendientes: ${info.pending_update_count}${errorTg}`);
           }
+          const errReciente = info.last_error_date && Date.now() / 1000 - info.last_error_date < 15 * 60;
+          require('./salud').marcar('telegram', ok && !errReciente,
+            !ok ? 'webhook perdido (lo repongo)' : errReciente ? `Telegram no pudo entregar un mensaje: ${info.last_error_message}` : `webhook OK · ${info.pending_update_count} pendientes`);
           if (!ok) {
             await bot.setWebHook(WEBHOOK_URL, { secret_token: WEBHOOK_SECRET });
             console.log('🔧 Webhook repuesto: los mensajes vuelven a llegar aquí');
@@ -630,6 +633,10 @@ async function postIniciar() {
     (rutaFoto, caption) => bot.sendPhoto(ADMIN_ID, rutaFoto, { caption })
       .then(() => { try { fs.unlinkSync(rutaFoto); } catch(_) {} })
   );
+
+  // Estado del bot y del servidor (pestaña «Estado» de la web) + avisos de caídas
+  require('./salud').iniciar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }) })
+    .catch(e => console.error('🩺 Estado:', e.message));
 
   // Reportes automáticos
   reportes.iniciar(bot);
@@ -819,6 +826,7 @@ process.on('unhandledRejection', (reason) => {
 
 process.on('SIGTERM', async () => {
   console.log('👋 Cerrando Chu (SIGTERM)...');
+  await require('./salud').salida('Railway lo apagó para reiniciarlo o poner una versión nueva');
   if (!USE_WEBHOOK) bot.stopPolling();
   process.exit(0);
 });

@@ -177,9 +177,11 @@ async function sincronizar() {
     detalle.push(`cajeros hasta ${cajerosHasta}`);
 
     ultimo = { ok: true, fecha: new Date(), detalle: detalle.join(' · ') };
+    require('./salud').marcar('historico', true, ultimo.detalle);
     console.log(`🗄️ Histórico sincronizado: ${ultimo.detalle}`);
   } catch (e) {
     ultimo = { ok: false, fecha: new Date(), detalle: e.message };
+    require('./salud').marcar('historico', false, e.message);
     console.warn('🗄️ Histórico: no se pudo sincronizar —', e.message);
   } finally {
     if (browser) await browser.close().catch(() => {});

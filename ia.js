@@ -97,7 +97,7 @@ async function recorrerModelos(mensajes, esfuerzo) {
         temperature: 0.4,
       });
       const texto = r.choices[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-      if (texto) return { texto };
+      if (texto) { require('./salud').marcar('ia', true, modelo); return { texto }; }
       noExiste = false;
     } catch (e) {
       ultimoError = e;
@@ -112,6 +112,7 @@ async function recorrerModelos(mensajes, esfuerzo) {
       }
     }
   }
+  if (ultimoError) require('./salud').marcar('ia', false, ultimoError.status === 429 ? 'límite gratis alcanzado' : (ultimoError.message || 'sin respuesta'));
   return { ultimoError, noExiste: noExiste && !!ultimoError };
 }
 
