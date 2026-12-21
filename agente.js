@@ -1404,16 +1404,25 @@ async function reporteCajeroIndividual(nombre, desde, hasta, titulo) {
 }
 
 async function reporteRankingPOS(desde, hasta, titulo) {
+  let browser = null;
   try {
-    const { browser, page } = await monitor.crearSesionPOS();
-    const cajeros = await monitor.extraerVentasCajero(page, desde, hasta);
+    const sesion = await monitor.crearSesionPOS();
+    browser = sesion.browser;
+    const page = sesion.page;
+    let cajeros;
+    try {
+      cajeros = await monitor.extraerVentasCajero(page, desde, hasta);
+    } catch (e) {
+      console.warn('Ranking: reintentando extracción —', e.message);
+      cajeros = await monitor.extraerVentasCajero(page, desde, hasta);
+    }
 
-    // Desglose por día si el período es mayor a 1 día
+    // Desglose por día solo hasta 7 días: en un mes serían ~30 consultas y se pasa del tiempo límite
     const diasEntre = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
     const numDias = diasEntre(desde, hasta);
-    let porDia = []; // [{ fecha, label, cajeros: [{cajero, total, tickets}] }]
+    let porDia = [];
 
-    if (numDias > 0) {
+    if (numDias > 0 && numDias <= 7) {
       const dias = [];
       for (let i = 0; i <= numDias; i++) {
         const d = new Date(desde);
@@ -1421,7 +1430,10 @@ async function reporteRankingPOS(desde, hasta, titulo) {
         dias.push(d.toISOString().split('T')[0]);
       }
       for (const dia of dias) {
-        const datosDia = await monitor.extraerVentasCajero(page, dia, dia);
+        const datosDia = await monitor.extraerVentasCajero(page, dia, dia).catch(e => {
+          console.warn(`Ranking: sin desglose ${dia} —`, e.message);
+          return [];
+        });
         if (datosDia.length > 0) {
           const label = new Date(dia + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
           porDia.push({ fecha: dia, label, cajeros: datosDia });
@@ -1430,6 +1442,7 @@ async function reporteRankingPOS(desde, hasta, titulo) {
     }
 
     await browser.close();
+    browser = null;
 
     const totalGeneral = cajeros.reduce((s, c) => s + c.total, 0);
     const medallas = ['🥇', '🥈', '🥉'];
@@ -1462,7 +1475,14 @@ async function reporteRankingPOS(desde, hasta, titulo) {
     return msg;
   } catch (e) {
     console.error('Error ranking:', e.message);
-    return '❌ No pude consultar el ranking en VectorPOS.';
+    const motivo = /esperando browser/i.test(e.message)
+      ? 'estoy terminando otra consulta, intenta en 1 minuto'
+      : /timeout|Navigation/i.test(e.message) ? 'VectorPOS tardó demasiado en responder'
+      : /Target closed|Session closed|detached/i.test(e.message) ? 'se reinició el navegador'
+      : 'error al leer VectorPOS';
+    return `❌ No pude consultar el ranking (${motivo}). Intenta de nuevo.`;
+  } finally {
+    if (browser) await browser.close().catch(() => {});
   }
 }
 

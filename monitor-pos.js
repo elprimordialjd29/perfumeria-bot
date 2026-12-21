@@ -39,25 +39,28 @@ function _testConectividadVectorPOS() {
 }
 
 // Rutina completa de auto-reparación
-async function autoReparar(motivo = '') {
+async function autoReparar(motivo = '', { forzar = false } = {}) {
   console.log(`🔧 Auto-reparación iniciada${motivo ? ': ' + motivo : ''}...`);
   const pasos = [];
 
-  // 1. Matar Chrome zombie + limpiar temporales
-  await _matarChromesZombie();
-  pasos.push('🔪 Chrome zombie eliminados + temporales limpios');
+  // Matar Chrome con una consulta en curso la tumba a medias.
+  // Solo el watchdog de bloqueo o /reconectar (forzar) pueden hacerlo.
+  if (_browserSlots > 0 && !forzar) {
+    pasos.push('⏭️ Navegador en uso por otra consulta — no se reinicia');
+  } else {
+    await _matarChromesZombie();
+    pasos.push('🔪 Chrome zombie eliminados + temporales limpios');
 
-  // 2. Resetear semáforo y cola
-  const slotsAntes = _browserSlots;
-  const colaAntes  = _browserQueue.length;
-  _browserSlots = 0;
-  _browserAdquiridoEn = null;
-  _browserQueue.length = 0;
-  pasos.push(`♻️ Semáforo reseteado (slots: ${slotsAntes}→0, cola: ${colaAntes}→0)`);
+    const slotsAntes = _browserSlots;
+    const colaAntes  = _browserQueue.length;
+    _browserSlots = 0;
+    _browserAdquiridoEn = null;
+    _browserQueue.length = 0;
+    pasos.push(`♻️ Semáforo reseteado (slots: ${slotsAntes}→0, cola: ${colaAntes}→0)`);
 
-  // 3. Esperar a que el SO libere memoria
-  await new Promise(r => setTimeout(r, 3000));
-  pasos.push('⏱️ Memoria liberada (3s)');
+    await new Promise(r => setTimeout(r, 3000));
+    pasos.push('⏱️ Memoria liberada (3s)');
+  }
 
   // 4. Probar conectividad a VectorPOS
   const conn = await _testConectividadVectorPOS();
@@ -93,6 +96,10 @@ const _MAX_WATCHDOG_FALLOS = 3;
 
 async function _watchdogChrome() {
   if (_enRecuperacionRecursos) return; // ya hay recuperación en curso
+  if (_browserSlots > 0) return;       // hay una consulta usando Chrome: está vivo, no tocarlo
+  // Tomar el turno durante la prueba para que ninguna consulta arranque Chrome a la vez
+  _browserSlots++;
+  _browserAdquiridoEn = Date.now();
   let browser = null;
   try {
     await _matarChromesZombie();
@@ -107,7 +114,7 @@ async function _watchdogChrome() {
     await browser.close();
     if (_watchdogFallos > 0) {
       console.log('✅ Watchdog: Chrome recuperado');
-      _notificar('✅ *Chrome recuperado automáticamente*\nEl bot vuelve a funcionar con VectorPOS.');
+      _notificarError('recuperado', '✅ VectorPOS de nuevo disponible.');
     }
     _watchdogFallos = 0;
   } catch(e) {
@@ -116,9 +123,11 @@ async function _watchdogChrome() {
     console.warn(`⚠️ Watchdog Chrome fallo ${_watchdogFallos}/${_MAX_WATCHDOG_FALLOS}: ${e.message}`);
     if (_watchdogFallos >= _MAX_WATCHDOG_FALLOS) {
       console.error('🔁 Watchdog: reiniciando proceso...');
-      try { _notificar('🔁 *Reiniciando automáticamente*\nChrome no responde. El bot vuelve en ~30 seg.'); } catch(_) {}
+      _notificarError('reinicio', '🔁 Reiniciando el bot (Chrome no responde). Vuelvo en ~30 seg.');
       setTimeout(() => process.exit(1), 3000);
     }
+  } finally {
+    _releaseBrowser();
   }
 }
 
@@ -129,6 +138,7 @@ setInterval(_watchdogChrome, 5 * 60 * 1000); // cada 5 minutos
 // Mata zombies Chrome antes de que acumulen y agoten PIDs
 // ──────────────────────────────────────────────
 setInterval(async () => {
+  if (_browserSlots > 0) return; // no matar una consulta en curso
   try {
     await _matarChromesZombie();
     console.log('🧹 Limpieza preventiva Chrome (30 min)');
@@ -143,7 +153,6 @@ setInterval(() => {
   const hora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
   if (hora.getHours() === 3 && hora.getMinutes() < 2) {
     console.log('🌙 Reinicio preventivo diario 3 AM...');
-    try { _notificar('🌙 *Reinicio preventivo 3 AM*\nMantenimiento automático. Vuelvo en ~30 segundos.'); } catch(_) {}
     setTimeout(() => process.exit(0), 3000);
   }
 }, 60 * 1000);
@@ -163,11 +172,11 @@ const _MAX_FALLOS_ANTES_REINICIO = 3; // reiniciar tras 3 fallos seguidos rápid
 
 // Debounce de notificaciones de error: máx 1 notificación por tipo cada 30 min
 const _ultimaNotifError = {};
-const NOTIF_ERROR_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutos
+const NOTIF_ERROR_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4 horas
 function _notificarError(tipo, mensaje) {
   const ahora = Date.now();
   if (_ultimaNotifError[tipo] && ahora - _ultimaNotifError[tipo] < NOTIF_ERROR_COOLDOWN_MS) {
-    console.log(`🔕 Notificación [${tipo}] suprimida (cooldown 30 min)`);
+    console.log(`🔕 Notificación [${tipo}] suprimida (cooldown 4h)`);
     return;
   }
   _ultimaNotifError[tipo] = ahora;
@@ -213,12 +222,10 @@ setInterval(async () => {
     if (bloqueadoMs > WATCHDOG_TIMEOUT_MS) {
       const minutos = Math.round(bloqueadoMs / 60000);
       console.warn(`⚠️  WATCHDOG: Chromium bloqueado ${minutos}min — iniciando auto-reparación`);
-      const { ok, pasos } = await autoReparar(`watchdog ${minutos}min`);
+      const { ok } = await autoReparar(`watchdog ${minutos}min`, { forzar: true });
       _notificarError('watchdog',
-        `🔧 *Auto-reparación ejecutada* (Chromium bloqueado ${minutos} min)\n\n` +
-        pasos.map(p => `• ${p}`).join('\n') + '\n\n' +
-        (ok ? `✅ VectorPOS accesible. Intenta tu consulta de nuevo.`
-             : `⚠️ VectorPOS no responde. Puede haber un corte externo.`)
+        ok ? `🔧 Sistema auto-reparado (${minutos} min bloqueado). VectorPOS accesible.`
+           : `⚠️ VectorPOS no responde tras auto-reparación. Puede haber un corte externo.`
       );
     }
   }
@@ -282,14 +289,27 @@ async function lanzarBrowser() {
       browser = await intentar();
     }
     _fallosChromeSeguidos = 0; // lanzó exitosamente → resetear contador
+    // close() idempotente: cerrar dos veces no debe liberar el turno de otra consulta.
+    // Red de seguridad: si quien lo abrió falla sin cerrarlo, se cierra solo a los 3 min.
     const _close = browser.close.bind(browser);
-    browser.close = async () => { await _close(); _releaseBrowser(); };
+    let cerrado = false;
+    const vidaMax = setTimeout(() => {
+      console.warn('⏱️ Navegador abierto >3 min sin cerrarse — cerrándolo para liberar el turno');
+      browser.close().catch(() => {});
+    }, VIDA_MAX_BROWSER_MS);
+    browser.close = async () => {
+      if (cerrado) return;
+      cerrado = true;
+      clearTimeout(vidaMax);
+      try { await _close(); } finally { _releaseBrowser(); }
+    };
     return browser;
   } catch(e) {
     _releaseBrowser();
     throw e;
   }
 }
+const VIDA_MAX_BROWSER_MS = 3 * 60 * 1000;
 const ID_SYA = process.env.VECTORPOS_ID || 'A21431100100001';
 const META_MENSUAL = parseInt(process.env.META_MENSUAL) || 10000000;
 
@@ -400,7 +420,8 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
     // ── Clasificar el error ──
     const msg = e.message || '';
     let tipo = 'desconocido';
-    if (msg.includes('Credenciales'))                           tipo = 'credenciales';
+    if (/esperando browser/i.test(msg))                         tipo = 'ocupado';
+    else if (msg.includes('Credenciales'))                           tipo = 'credenciales';
     else if (/net::|ERR_NAME_NOT_RESOLVED/i.test(msg))         tipo = 'red';
     else if (/ERR_CONNECTION_REFUSED/i.test(msg))              tipo = 'servidor_caido';
     else if (/Network\.enable|Protocol.*timed out/i.test(msg)) tipo = 'protocolo';
@@ -412,7 +433,7 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
 
     // ── Tabla de auto-reparación por tipo de error ──
     // Errores definitivos → no reintentar
-    const DEFINITIVOS = ['credenciales', 'red', 'servidor_caido'];
+    const DEFINITIVOS = ['ocupado', 'credenciales', 'red', 'servidor_caido'];
     // Reintentos máximos y espera (backoff acumulativo)
     const REINTENTOS = { recursos: 4, protocolo: 3, timeout: 2, desconocido: 1 };
     const ESPERA_MS  = { recursos: 12000, protocolo: 8000, timeout: 6000, desconocido: 4000 };
@@ -450,7 +471,7 @@ async function crearBrowserLogueado(intentos = 0, opciones = {}) {
         // Demasiados fallos rápidos → reiniciar inmediatamente
         console.error('🔁 Demasiados fallos de Chrome — reiniciando proceso ahora...');
         try {
-          _notificar('🔁 *Reiniciando automáticamente...*\nChrome falló 3 veces seguidas (Cannot fork).\nEl bot volverá en ~30 segundos.');
+          _notificarError('reinicio', '🔁 Reiniciando el bot (Chrome sin recursos). Vuelvo en ~30 seg.');
         } catch(_) {}
         setTimeout(() => process.exit(1), 3000);
         return;
@@ -506,7 +527,7 @@ function _iniciarRecuperacionRecursos() {
       clearInterval(ciclo);
       _enRecuperacionRecursos = false;
       console.log('✅ Recuperación autónoma exitosa — Chrome vuelve a funcionar');
-      _notificar('✅ *Bot recuperado automáticamente*\nChrome vuelve a funcionar. Puedes usar /hoy, /mes y demás comandos.');
+      _notificarError('recuperado', '✅ VectorPOS de nuevo disponible.');
     } catch(e) {
       if (browser) try { await browser.close(); } catch(_) {}
       console.warn(`⚠️ Recuperación intento ${intentoRec} fallida:`, e.message);
@@ -516,7 +537,7 @@ function _iniciarRecuperacionRecursos() {
         _enRecuperacionRecursos = false;
         console.error('🔁 Recuperación agotada — reiniciando proceso para limpiar recursos...');
         try {
-          await _notificar('🔁 *Reiniciando automáticamente...*\nChrome no pudo recuperarse en 10 min.\nEl bot volverá en ~30 segundos.');
+          _notificarError('reinicio', '🔁 Reiniciando el bot (Chrome no se recuperó en 10 min). Vuelvo en ~30 seg.');
         } catch(_) {}
         // Esperar que el mensaje llegue, luego salir
         setTimeout(() => process.exit(1), 3000);
@@ -1246,7 +1267,7 @@ async function _obtenerSaldosBrutosImpl(onBrowserReady) {
       const diagTxt = `⚠️ *Inventario: ${saldos.length} productos*\n` +
         `XHR acumulado: ${_mejorXHR?.length || 0} items\n${diag.join('\n')}`;
       _ultimoDiagInventario = diagTxt;
-      if (_notificador) _notificador(diagTxt).catch(() => {});
+      _notificarError('inv_diag', diagTxt);
     } else {
       _ultimoDiagInventario = null;
     }

@@ -107,6 +107,8 @@ if (USE_WEBHOOK) {
 // MANEJO DE MENSAJES (igual en ambos modos)
 // ──────────────────────────────────────────────
 
+const _mensajesVistos = new Set();
+
 bot.on('message', async (msg) => {
   const chatId  = msg.chat.id.toString();
   const esAdmin = chatId === ADMIN_ID;
@@ -116,6 +118,12 @@ bot.on('message', async (msg) => {
     // Silencioso para no revelar info al atacante
     return;
   }
+
+  // Telegram puede reenviar el mismo update (reintentos/redeploy): procesarlo una sola vez
+  const claveMsg = `${chatId}:${msg.message_id}`;
+  if (_mensajesVistos.has(claveMsg)) return;
+  _mensajesVistos.add(claveMsg);
+  if (_mensajesVistos.size > 500) _mensajesVistos.delete(_mensajesVistos.values().next().value);
 
   // ── Validar longitud del mensaje ──
   const textoRaw = msg.text?.trim() || '';
@@ -177,7 +185,7 @@ bot.on('message', async (msg) => {
 
   if (esAdmin && texto === 'reconectar') {
     await enviarMensaje(chatId, '🔧 Iniciando reparación...');
-    const { ok, pasos } = await monitor.autoReparar('manual');
+    const { ok, pasos } = await monitor.autoReparar('manual', { forzar: true });
     const resumen =
       `🔧 *Reparación completada*\n\n` +
       pasos.map(p => `• ${p}`).join('\n') + '\n\n' +
@@ -244,141 +252,95 @@ bot.on('message', async (msg) => {
     bot.sendChatAction(chatId, 'typing').catch(() => {});
   }, 4000);
 
-  // Timeout: 3 min para comandos POS (cold-start), 95s para el resto
-  const TIMEOUT_MS = esComandoPOS ? 90000 : 60000;
-  const _timeoutPromise = new Promise((_, rej) =>
-    setTimeout(() => rej(new Error('__TIMEOUT_GLOBAL__')), TIMEOUT_MS)
-  );
+  // Si pasa el tiempo límite NO se relanza la consulta: la misma tarea sigue
+  // corriendo y su resultado se envía cuando llegue (relanzar amontona navegadores).
+  const TIMEOUT_MS   = esComandoPOS ? 120000 : 60000;
+  const MAX_ESPERA_MS = 8 * 60 * 1000;
+  const tarea = agente.procesarMensaje(texto, esAdmin);
+  let timer;
+  const limite = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('__TIMEOUT_GLOBAL__')), TIMEOUT_MS); });
 
   try {
-    const respuesta = await Promise.race([
-      agente.procesarMensaje(texto, esAdmin),
-      _timeoutPromise,
-    ]);
-    clearInterval(typingInterval);
-
-    if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'archivo') {
-      await bot.sendDocument(chatId, respuesta.path, {}, {
-        filename: respuesta.nombre,
-        contentType: 'text/csv',
-      });
-      await enviarMensaje(chatId, respuesta.caption || '📎 Archivo enviado.');
-      try { fs.unlinkSync(respuesta.path); } catch(e) {}
-    } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
-      for (const parte of respuesta.partes) {
-        await enviarMensaje(chatId, parte);
-      }
-    } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'menu_redes') {
-      await bot.sendMessage(chatId, respuesta.texto, {
-        parse_mode: 'Markdown',
-        reply_markup: respuesta.reply_markup,
-      }).catch(() => bot.sendMessage(chatId, respuesta.texto));
-    } else if (texto === 'menú' || texto === 'menu') {
-      // Menú: siempre incluir barra del mes arriba
-      const META = parseInt(process.env.META_MENSUAL) || 10000000;
-      let barraMenu = '';
-      try {
-        const mesActual = monitor.fechaHoy().slice(0, 7);
-        const raw = await db.leerConfig('mes_acumulado');
-        const cached = raw ? JSON.parse(raw) : null;
-        const t = (cached && cached.mes === mesActual) ? cached.total : 0;
-        if (t > 0) {
-          const pct = Math.min(100, Math.round((t / META) * 100));
-          const ll  = Math.round(pct / 10);
-          const bar = '🟢'.repeat(ll) + '⚪'.repeat(10 - ll);
-          const emj = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
-          const dm  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-          const dt  = new Date().getDate();
-          barraMenu = `${emj} *Meta del mes:*\n${bar} ${pct}%\n💰 $${t.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n⏳ Día ${dt} de ${dm}\n\n`;
-        }
-      } catch(_) {}
-      await enviarMensaje(chatId, barraMenu + respuesta);
-    } else {
-      await enviarMensaje(chatId, respuesta);
-    }
+    const respuesta = await Promise.race([tarea, limite]);
+    await enviarRespuesta(chatId, texto, respuesta);
   } catch (error) {
-    clearInterval(typingInterval);
     if (error.message === '__TIMEOUT_GLOBAL__') {
-      console.error(`⏱️  Timeout ${TIMEOUT_MS/1000}s para:`, texto.substring(0, 50));
-      if (esComandoPOS) {
-        _encolarPOS(chatId, texto, esAdmin);
-        await bot.sendMessage(chatId,
-          '⏳ VectorPOS tarda en responder. Lo estoy reintentando automáticamente — te aviso cuando tenga el resultado _(máx 20 min)_.',
-          { parse_mode: 'Markdown' }
-        );
-      } else {
-        await bot.sendMessage(chatId, '❌ No respondió a tiempo. Intenta de nuevo.');
-      }
+      console.error(`⏱️  ${TIMEOUT_MS / 1000}s sin respuesta para:`, texto.substring(0, 50));
+      await bot.sendMessage(chatId, esComandoPOS
+        ? '⏳ VectorPOS está lento hoy. Sigo esperando y te mando el resultado apenas llegue.'
+        : '⏳ Me estoy demorando más de lo normal. Te respondo apenas tenga el resultado.'
+      ).catch(() => {});
+      let timerTarde;
+      Promise.race([tarea, new Promise((_, rej) => { timerTarde = setTimeout(() => rej(new Error('__TIMEOUT_FINAL__')), MAX_ESPERA_MS - TIMEOUT_MS); })])
+        .then(r => enviarRespuesta(chatId, texto, r))
+        .catch(e => {
+          console.error('❌ Respuesta tardía falló:', e.message);
+          return bot.sendMessage(chatId, esComandoPOS
+            ? '❌ VectorPOS no respondió. Intenta de nuevo en unos minutos o usa /reconectar.'
+            : '😅 No pude terminar esa consulta. Intenta de nuevo.');
+        })
+        .catch(() => {})
+        .finally(() => clearTimeout(timerTarde));
     } else {
       console.error('❌ Error mensaje:', error.message);
-      if (esComandoPOS) {
-        _encolarPOS(chatId, texto, esAdmin);
-        await bot.sendMessage(chatId,
-          '⚠️ Tuve un problema con VectorPOS. Lo reintento automáticamente — te aviso cuando esté listo.',
-          { parse_mode: 'Markdown' }
-        );
-      } else {
-        await bot.sendMessage(chatId, '😅 Tuve un problema. Intenta de nuevo en un momento.');
-      }
+      await bot.sendMessage(chatId, esComandoPOS
+        ? '❌ No pude consultar VectorPOS. Intenta de nuevo en un minuto.'
+        : '😅 Tuve un problema. Intenta de nuevo en un momento.'
+      ).catch(() => {});
     }
+  } finally {
+    clearInterval(typingInterval);
+    clearTimeout(timer);
   }
 });
 
-// ──────────────────────────────────────────────
-// COLA DE REINTENTOS PARA COMANDOS POS FALLIDOS
-// Cuando VectorPOS no responde, guarda la solicitud
-// y la reintenta cada 90s hasta 20 minutos.
-// Cuando tiene éxito, manda el resultado al usuario.
-// ──────────────────────────────────────────────
-const _colaPOS = []; // { chatId, texto, esAdmin, intentos, timestamp }
-const _MAX_INTENTOS_COLA = 13; // ~20 min
-let _colaInterval = null;
-
-function _encolarPOS(chatId, texto, esAdmin) {
-  // Evitar duplicados del mismo chat+comando
-  const existe = _colaPOS.find(r => r.chatId === chatId && r.texto === texto);
-  if (existe) { existe.intentos = 0; return; }
-  _colaPOS.push({ chatId, texto, esAdmin, intentos: 0, timestamp: Date.now() });
-  if (!_colaInterval) {
-    _colaInterval = setInterval(_procesarColaPOS, 90000); // cada 90 segundos
-  }
-}
-
-async function _procesarColaPOS() {
-  if (_colaPOS.length === 0) {
-    clearInterval(_colaInterval);
-    _colaInterval = null;
-    return;
-  }
-  const pendiente = _colaPOS[0];
-  pendiente.intentos++;
-  const minutosEsperando = Math.round((Date.now() - pendiente.timestamp) / 60000);
-  console.log(`🔄 Reintento automático [${pendiente.intentos}/${_MAX_INTENTOS_COLA}] "${pendiente.texto}" para chat ${pendiente.chatId} (${minutosEsperando} min esperando)`);
-  try {
-    const respuesta = await Promise.race([
-      agente.procesarMensaje(pendiente.texto, pendiente.esAdmin),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('__TIMEOUT_COLA__')), 90000)),
-    ]);
-    // Éxito — sacar de la cola y enviar resultado
-    _colaPOS.shift();
-    await bot.sendMessage(pendiente.chatId,
-      `✅ _Ya pude conectarme (${minutosEsperando} min después):_`, { parse_mode: 'Markdown' }
-    ).catch(() => {});
-    if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
-      for (const parte of respuesta.partes) await enviarMensaje(pendiente.chatId, parte);
-    } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'menu_redes') {
-      await bot.sendMessage(pendiente.chatId, respuesta.texto, { parse_mode: 'Markdown', reply_markup: respuesta.reply_markup }).catch(() => {});
-    } else {
-      await enviarMensaje(pendiente.chatId, respuesta);
+async function enviarRespuesta(chatId, texto, respuesta) {
+  if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'archivo') {
+    await bot.sendDocument(chatId, respuesta.path, {}, {
+      filename: respuesta.nombre,
+      contentType: respuesta.contentType || 'text/csv',
+    });
+    await enviarMensaje(chatId, respuesta.caption || '📎 Archivo enviado.');
+    try { fs.unlinkSync(respuesta.path); } catch(e) {}
+  } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'fotos') {
+    for (const f of respuesta.fotos) {
+      await bot.sendPhoto(chatId, f.buffer, { caption: f.caption, parse_mode: 'Markdown' },
+        { filename: 'grafica.png', contentType: 'image/png' })
+        .catch(() => bot.sendPhoto(chatId, f.buffer, { caption: (f.caption || '').replace(/[*_`]/g, '') },
+          { filename: 'grafica.png', contentType: 'image/png' }));
     }
-  } catch(e) {
-    if (pendiente.intentos >= _MAX_INTENTOS_COLA) {
-      _colaPOS.shift();
-      await bot.sendMessage(pendiente.chatId,
-        '❌ VectorPOS no respondió en 20 minutos. Puede haber un corte externo.\nUsa /reconectar cuando el sistema vuelva.'
-      ).catch(() => {});
+    if (respuesta.texto) await enviarMensaje(chatId, respuesta.texto);
+  } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
+    for (const parte of respuesta.partes) {
+      await enviarMensaje(chatId, parte);
     }
-    // Si no agotó intentos, quedará en cola para el próximo ciclo
+  } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'menu_redes') {
+    await bot.sendMessage(chatId, respuesta.texto, {
+      parse_mode: 'Markdown',
+      reply_markup: respuesta.reply_markup,
+    }).catch(() => bot.sendMessage(chatId, respuesta.texto));
+  } else if (texto === 'menú' || texto === 'menu') {
+    // Menú: siempre incluir barra del mes arriba
+    const META = parseInt(process.env.META_MENSUAL) || 10000000;
+    let barraMenu = '';
+    try {
+      const mesActual = monitor.fechaHoy().slice(0, 7);
+      const raw = await db.leerConfig('mes_acumulado');
+      const cached = raw ? JSON.parse(raw) : null;
+      const t = (cached && cached.mes === mesActual) ? cached.total : 0;
+      if (t > 0) {
+        const pct = Math.min(100, Math.round((t / META) * 100));
+        const ll  = Math.round(pct / 10);
+        const bar = '🟢'.repeat(ll) + '⚪'.repeat(10 - ll);
+        const emj = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
+        const dm  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+        const dt  = new Date().getDate();
+        barraMenu = `${emj} *Meta del mes:*\n${bar} ${pct}%\n💰 $${t.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n⏳ Día ${dt} de ${dm}\n\n`;
+      }
+    } catch(_) {}
+    await enviarMensaje(chatId, barraMenu + respuesta);
+  } else {
+    await enviarMensaje(chatId, respuesta);
   }
 }
 
