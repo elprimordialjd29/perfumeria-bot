@@ -346,6 +346,19 @@ function parsearMonto(str) {
  * Pueden ser number (8277.79) o string en formato colombiano ("8.277,79").
  * NO elimina el punto si es el separador decimal estándar.
  */
+/**
+ * Costo que viene del catálogo JSON de VectorPOS: es un número crudo, el punto es DECIMAL.
+ * Ej: "156.996" = $156,996 por gramo (NO 156.996 pesos). Antes se leía como miles y
+ * el restock de algunas esencias salía 1000 veces más caro.
+ */
+function parsearCostoJSON(val) {
+  if (!val && val !== 0) return 0;
+  if (typeof val === 'number') return val;
+  const s = String(val).trim();
+  if (/^\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  return parsearMontoJSON(s);
+}
+
 function parsearMontoJSON(val) {
   if (!val && val !== 0) return 0;
   if (typeof val === 'number') return val;
@@ -886,6 +899,35 @@ const UMBRALES_PRODUCTO = {
   'singler color 30ml': { alerta: 100, critico: 100, medida: 'u', restock: true },
 };
 
+// Alcohol: se compra por GALÓN (3.785 ml ≈ 2.990 g de alcohol).
+// Mínimo a tener: ALCOHOL_MIN_GALONES (por defecto 1 galón).
+const ML_POR_GALON = 3785;
+const GR_POR_GALON = 2990;
+function _umbralAlcohol(medida) {
+  const m = (medida || '').toLowerCase();
+  const porGalon = /^(gr|g\b|gramo)/.test(m) ? GR_POR_GALON : /^ml|mililit/.test(m) ? ML_POR_GALON : 1;
+  const min = parseFloat(process.env.ALCOHOL_MIN_GALONES) || 1;
+  return { alerta: Math.round(min * porGalon), critico: Math.round(min * porGalon / 2), medida: m || 'u',
+           restock: true, compraPor: porGalon, unidadCompra: 'galón', unidadCompraPlural: 'galones' };
+}
+
+/**
+ * Cuánto comprar de un producto y cuánto cuesta, en la unidad en que se compra.
+ * Devuelve null si no aplica (sin costo, sin restock o ya está sobre el mínimo).
+ */
+function calcularReposicion(p) {
+  const u = _getUmbral(p.nombre, p.medida, p.categoria);
+  if (u.restock === false || !(p.costoUnidad > 0)) return null;
+  const falta = Math.max(0, u.alerta - p.saldo);
+  if (falta <= 0) return null;
+  if (u.compraPor > 1) {
+    const n = Math.ceil(falta / u.compraPor);
+    const costo = Math.round(n * u.compraPor * p.costoUnidad);
+    return { cantidad: n, costo, texto: `Comprar ${n} ${n === 1 ? u.unidadCompra : u.unidadCompraPlural}` };
+  }
+  return { cantidad: falta, costo: Math.round(falta * p.costoUnidad), texto: `Reponer ${falta}` };
+}
+
 const LIMITE_GRAMOS   = 300; // default gramos
 const LIMITE_UNIDADES = 15;  // default unidades
 
@@ -898,6 +940,7 @@ function _getUmbral(nombre, medida, categoria) {
   const cat     = (categoria || _inferirCategoria(nombre, medida)).toUpperCase().trim();
 
   // 1. Producto específico
+  if (/\balcohol\b/.test(nombreN)) return _umbralAlcohol(medida);
   const prodKey = Object.keys(UMBRALES_PRODUCTO).find(k => nombreN.includes(k));
   if (prodKey) return UMBRALES_PRODUCTO[prodKey];
 
@@ -1490,7 +1533,7 @@ async function consultarTodoInventario() {
       mapacat[key] = {
         categoria:   p.Categoria  || p.categoria  || p.Categoría  || p.CATEGORIA  || '',
         medida:      p.Medida     || p.medida     || p.MEDIDA     || '',
-        costoUnidad: parsearMontoJSON(p.Costo ?? p['Costo Unidad'] ?? p['Costo Unitario'] ?? p.costo ?? 0),
+        costoUnidad: parsearCostoJSON(p.Costo ?? p['Costo Unidad'] ?? p['Costo Unitario'] ?? p.costo ?? 0),
       };
     });
   }
@@ -2549,6 +2592,8 @@ module.exports = {
   inferirCategoria: _inferirCategoria,
   getNivelAlerta,
   getUmbral: _getUmbral,
+  calcularReposicion,
+  parsearCostoJSON,
   obtenerCategoriaProductos,
   extraerHistoricoFacturas,
   extraerFacturasConSesion,

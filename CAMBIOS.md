@@ -67,3 +67,11 @@
 - `DB_PROVEEDOR=supabase` obliga a seguir en Supabase aunque exista `DATABASE_URL`.
 - Groq: si un modelo ya no existe, el bot pide a Groq la lista real y usa los disponibles
   (hoy `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/...`). Lo mismo para la voz (Whisper).
+
+## Costos de restock corregidos
+
+- El costo del catálogo de VectorPOS viene como número crudo (punto = decimal). Un costo como
+  `156.996` ($157 por gramo) se leía como 156.996 pesos ×1000 → el restock de algunas esencias salía
+  1000 veces más caro (ej. Y-YVES MEN $20.723.472 en vez de $20.723). Ahora se usa `parsearCostoJSON`.
+- Alcohol: se repone por **galón** (3.785 ml ≈ 2.990 g). Mínimo configurable con `ALCOHOL_MIN_GALONES`
+  (por defecto 1). El reporte dice "Comprar N galón(es)" y su costo.

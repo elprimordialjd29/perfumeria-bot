@@ -2707,11 +2707,10 @@ async function reporteInventarioCategoria(categoria) {
     const agregarProducto = (p) => {
       const nivel = p.saldo <= 0 ? '🚨 AGOTADO' : p.saldo <= umbral.critico ? '🔴 CRÍTICO' : '🟡 BAJO';
       let linea = `${nivel} *${p.nombre}*: ${p.saldo} ${p.medida}\n`;
-      if (p.costoUnidad > 0 && umbral.restock) {
-        const reponer = Math.max(0, umbral.alerta - p.saldo);
-        const costo = reponer * p.costoUnidad;
-        totalRestock += costo;
-        linea += `   💵 $${fp(p.costoUnidad)}/u → reponer ${reponer}: *$${fp(costo)}*\n`;
+      const rep = monitor.calcularReposicion(p);
+      if (rep) {
+        totalRestock += rep.costo;
+        linea += `   💵 $${fp(p.costoUnidad)}/${(p.medida || 'u').toLowerCase().startsWith('gr') ? 'g' : 'u'} → ${rep.texto.toLowerCase()}: *$${fp(rep.costo)}*\n`;
       }
       lineas.push(linea);
     };
@@ -2816,12 +2815,11 @@ async function reporteRestock(soloAgotados = true) {
         const nivelStr = monitor.getNivelAlerta(p.nombre, p.medida, p.saldo, p.categoria);
         const nivelEmoji = nivelStr.includes('AGOTADO') ? '🚨' : nivelStr.includes('CRÍTICO') ? '🔴' : '🟡';
         bloqueCat += `${nivelEmoji} *${p.nombre}*: ${p.saldo} ${p.medida || 'u'}\n`;
-        if (p.costoUnidad > 0 && esRestock) {
-          const reponer = Math.max(0, umbral.alerta - p.saldo);
-          const costoReponer = Math.round(reponer * p.costoUnidad);
-          totalRestock += costoReponer;
-          costoCat += costoReponer;
-          if (reponer > 0) bloqueCat += `   🛒 Reponer ${reponer} → *$${fp(costoReponer)}*\n`;
+        const rep = esRestock ? monitor.calcularReposicion(p) : null;
+        if (rep) {
+          totalRestock += rep.costo;
+          costoCat += rep.costo;
+          bloqueCat += `   🛒 ${rep.texto} → *$${fp(rep.costo)}*\n`;
         }
       });
       if (costoCat > 0) {
