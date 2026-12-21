@@ -702,7 +702,30 @@ async function extraerVentasCajero(page, fechaInicial, fechaFinal) {
 // MONITOREO PRINCIPAL
 // ──────────────────────────────────────────────
 
+// El último resultado del mes se guarda unos minutos: los reportes que lo piden
+// seguido (general, panel web, gráficas) lo reutilizan en vez de abrir otro navegador,
+// y si ya hay una lectura en curso esperan esa misma.
+let _mesCache = null;      // { at, datos }
+let _mesEnCurso = null;    // promesa de la lectura actual
+
 async function monitorearVentasDiarias() {
+  if (_mesEnCurso) return _mesEnCurso;
+  _mesEnCurso = _leerVentasDiarias()
+    .then(d => { if (d) _mesCache = { at: Date.now(), datos: d }; return d; })
+    .finally(() => { _mesEnCurso = null; });
+  return _mesEnCurso;
+}
+
+/** Igual que monitorearVentasDiarias, pero acepta una lectura de hace menos de maxEdadMs */
+async function ventasDiariasRecientes(maxEdadMs = 5 * 60 * 1000) {
+  if (_mesCache && Date.now() - _mesCache.at < maxEdadMs) {
+    console.log(`📊 Ventas del mes desde memoria (hace ${Math.round((Date.now() - _mesCache.at) / 1000)} s)`);
+    return _mesCache.datos;
+  }
+  return monitorearVentasDiarias();
+}
+
+async function _leerVentasDiarias() {
   console.log('\n🔍 Iniciando monitoreo VectorPOS...');
   const hoy = fechaHoy();
   const inicioMes = fechaInicioMes();
@@ -2624,6 +2647,7 @@ async function generarMensajeDiagnostico() {
 }
 
 module.exports = {
+  ventasDiariasRecientes,
   monitorearVentasDiarias,
   generarMensajeMeta,
   consultarAlertasInventario,

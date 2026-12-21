@@ -148,6 +148,7 @@ function montar(app, { agente, estadisticas, graficas }) {
       res.status(503).json({ error: 'No pude sacar ese informe ahora. Intenta en un minuto.' });
     }
   });
+  console.log(`🌐 API del panel web lista en /api/panel (orígenes: ${ORIGENES.join(', ')})`);
 }
 
 module.exports = { montar, INFORMES, GRAFICAS };

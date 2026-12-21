@@ -1124,14 +1124,15 @@ async function reporteGeneral() {
 
     // Ventas de ayer
     const { browser, page } = await monitor.crearSesionPOS();
-    const cajerosAyer = await monitor.extraerVentasCajero(page, fAyer, fAyer);
-    await browser.close();
+    let cajerosAyer = [];
+    try { cajerosAyer = await monitor.extraerVentasCajero(page, fAyer, fAyer); }
+    finally { await browser.close().catch(() => {}); }
 
     const totalAyer   = cajerosAyer.reduce((s, c) => s + c.total,   0);
     const ticketsAyer = cajerosAyer.reduce((s, c) => s + c.tickets, 0);
 
-    // Avance del mes
-    const datosMes   = await monitor.monitorearVentasDiarias();
+    // Avance del mes (si hay una lectura de hace menos de 5 min se reutiliza)
+    const datosMes   = await monitor.ventasDiariasRecientes();
     const totalMes   = datosMes?.totalMes   || 0;
     const cajerosMes = datosMes?.cajerosMes || [];
     const faltaMeta  = Math.max(0, meta - totalMes);
