@@ -14,6 +14,7 @@ const express     = require('express');
 const crypto      = require('crypto');
 const agente      = require('./agente');
 const reportes    = require('./reportes');
+const historico   = require('./historico');
 const db          = require('./database');
 const monitor     = require('./monitor-pos');
 const fs          = require('fs');
@@ -169,6 +170,7 @@ bot.on('message', async (msg) => {
     '/reiniciar': 'reconectar',      '/autorizar': 'autorizar',
     '/desautorizar': 'desautorizar',
     '/graficas': 'graficas',         '/tablero': 'tablero',
+    '/historico': 'historico',
   };
   const cmdBase = texto.split('@')[0].toLowerCase();
   if (SLASH_MAP[cmdBase]) texto = SLASH_MAP[cmdBase];
@@ -177,6 +179,12 @@ bot.on('message', async (msg) => {
   console.log(`📩 [${new Date().toLocaleTimeString('es-CO')}] ${nombre}: ${texto.substring(0, 80)}`);
 
   // ── Comandos de sistema (admin only, sin pasar por agente) ──
+  if (esAdmin && texto === 'historico') {
+    await bot.sendChatAction(chatId, 'typing');
+    await enviarMensaje(chatId, await historico.resumenEstado());
+    return;
+  }
+
   if (esAdmin && texto === 'diagnostico') {
     await bot.sendChatAction(chatId, 'typing');
     const diag = await monitor.generarMensajeDiagnostico();
@@ -506,6 +514,7 @@ async function postIniciar() {
 
   // Reportes automáticos
   reportes.iniciar(bot);
+  historico.iniciar();
 
   // Registrar comandos "/"
   try {
@@ -532,6 +541,7 @@ async function postIniciar() {
       { command: 'graficas',      description: '📊 Gráficas del negocio (tablero, meta, cajeros...)' },
       { command: 'tablero',       description: '📊 Tablero: hoy, mes, proyección y meta' },
       { command: 'redes',         description: 'Checklist de redes sociales hoy' },
+      { command: 'historico',      description: '🗄️ Estado del histórico en PostgreSQL' },
       { command: 'diagnostico',    description: '🔍 Estado y diagnóstico del sistema' },
       { command: 'reconectar',    description: '🔧 Forzar reparación de VectorPOS' },
       { command: 'reiniciar',     description: '🔧 Reiniciar conexiones' },

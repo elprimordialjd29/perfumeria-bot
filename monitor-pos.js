@@ -1853,7 +1853,8 @@ async function extraerCierresCaja(page, fechaInicial, fechaFinal) {
 // VENTAS POR HORA
 // ──────────────────────────────────────────────
 
-async function extraerVentasPorHora(page, fechaInicial, fechaFinal) {
+// Filas por día de la tabla de VectorPOS: [{ fecha, hora, total }]
+async function extraerVentasPorHoraDia(page, fechaInicial, fechaFinal) {
   const url = `${BASE}/index.php?r=ventas%2Fhora&idSyA=${ID_SYA}&fechaInicial=${fechaInicial}&fechaFinal=${fechaFinal}`;
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
 
@@ -1866,27 +1867,30 @@ async function extraerVentasPorHora(page, fechaInicial, fechaFinal) {
     return rows;
   });
 
-  // Find header row to map hour columns
-  let horasHeader = [];
-  const porHora = {}; // hora → total acumulado
-
+  let horasHeader = []; // ["Dia","Total","Hora_5","Hora_6",...,"Hora_23"]
+  const salida = [];
   for (const fila of filas) {
     if (fila[0] === 'Dia' || fila[0] === 'Día') {
-      horasHeader = fila; // e.g. ["Dia","Total","Hora_5","Hora_6",...,"Hora_23"]
+      horasHeader = fila;
       continue;
     }
     if (!fila[0] || !fila[0].match(/^\d{4}-\d{2}-\d{2}$/)) continue;
-
     for (let i = 2; i < horasHeader.length; i++) {
-      const hora = horasHeader[i]?.replace('Hora_', '') || String(i + 3);
-      const val = parsearMonto(fila[i]);
-      if (!porHora[hora]) porHora[hora] = 0;
-      porHora[hora] += val;
+      const hora = parseInt(horasHeader[i]?.replace('Hora_', '') || String(i + 3), 10);
+      const total = parsearMonto(fila[i]);
+      salida.push({ fecha: fila[0], hora, total });
     }
   }
+  return salida;
+}
 
+async function extraerVentasPorHora(page, fechaInicial, fechaFinal) {
+  const porHora = {};
+  for (const r of await extraerVentasPorHoraDia(page, fechaInicial, fechaFinal)) {
+    porHora[r.hora] = (porHora[r.hora] || 0) + r.total;
+  }
   return Object.entries(porHora)
-    .map(([hora, total]) => ({ hora: parseInt(hora), total }))
+    .map(([hora, total]) => ({ hora: parseInt(hora, 10), total }))
     .sort((a, b) => a.hora - b.hora);
 }
 
@@ -2535,6 +2539,7 @@ module.exports = {
   extraerGastos,
   extraerCierresCaja,
   extraerVentasPorHora,
+  extraerVentasPorHoraDia,
   META_MENSUAL,
   fechaHoy,
   fechaInicioMes,

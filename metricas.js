@@ -1,0 +1,106 @@
+// Cálculo de métricas del negocio a partir de datos diarios. Sin dependencias:
+// lo usan el bot (gráficas de Telegram) y el panel web.
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+const fechaUTC = iso => new Date(iso + 'T12:00:00Z');
+const isoDe = d => d.toISOString().slice(0, 10);
+function sumarDias(iso, n) {
+  const d = fechaUTC(iso);
+  d.setUTCDate(d.getUTCDate() + n);
+  return isoDe(d);
+}
+const diasEnMes = (anio, mes1) => new Date(Date.UTC(anio, mes1, 0)).getUTCDate();
+
+function calcularMetricas({ hoy, serie, cajeros, horas, metaMensual, generado, diasHoras = 30 }) {
+  const porFecha = new Map(serie.map(d => [d.fecha, d]));
+  const dia = f => porFecha.get(f) || { fecha: f, totalVentas: 0, tickets: 0, efectivo: 0, bancolombia: 0, nequi: 0 };
+
+  const [anio, mes] = hoy.split('-').map(Number);
+  const diaActual = Number(hoy.slice(8));
+  const diasMes = diasEnMes(anio, mes);
+  const anioAnt = mes === 1 ? anio - 1 : anio;
+  const mesAnt = mes === 1 ? 12 : mes - 1;
+  const diasMesAnt = diasEnMes(anioAnt, mesAnt);
+  const pref = `${anio}-${String(mes).padStart(2, '0')}-`;
+  const prefAnt = `${anioAnt}-${String(mesAnt).padStart(2, '0')}-`;
+
+  const diasDelMes = [];
+  for (let d = 1; d <= diaActual; d++) {
+    const r = dia(pref + String(d).padStart(2, '0'));
+    diasDelMes.push({ fecha: r.fecha, total: r.totalVentas, tickets: r.tickets });
+  }
+  const acumular = arr => { let s = 0; return arr.map(v => (s += v)); };
+  const acumActual = acumular(diasDelMes.map(d => d.total));
+  const totalesAnt = [];
+  for (let d = 1; d <= diasMesAnt; d++) totalesAnt.push(dia(prefAnt + String(d).padStart(2, '0')).totalVentas);
+  const acumAnt = acumular(totalesAnt);
+
+  const totalMes = acumActual[acumActual.length - 1] || 0;
+  const hoyDatos = dia(hoy);
+  const totalHoy = hoyDatos.totalVentas;
+  const ticketsHoy = hoyDatos.tickets;
+  const ticketsMes = diasDelMes.reduce((s, d) => s + d.tickets, 0);
+  const antMismaFecha = acumAnt[Math.min(diaActual, diasMesAnt) - 1] || 0;
+  const variacionMismaFecha = antMismaFecha > 0 ? Math.round(((totalMes - antMismaFecha) / antMismaFecha) * 100) : 0;
+
+  // Proyección con los días ya cerrados (hoy va a medias y la bajaría)
+  const cerrado = totalMes - totalHoy;
+  const proyeccion = diaActual > 1 ? Math.round((cerrado / (diaActual - 1)) * diasMes) : Math.round(totalHoy * diasMes);
+
+  const ultimos30 = [];
+  for (let i = 29; i >= 0; i--) {
+    const r = dia(sumarDias(hoy, -i));
+    ultimos30.push({ fecha: r.fecha, total: r.totalVentas });
+  }
+  const metaDiaria = Math.round(metaMensual / diasMes);
+  const cerrados30 = ultimos30.filter(d => d.fecha !== hoy);
+  const promedio30 = cerrados30.length ? Math.round(cerrados30.reduce((s, d) => s + d.total, 0) / cerrados30.length) : 0;
+
+  const pagosSum = k => diasDelMes.reduce((s, d) => s + (dia(d.fecha)[k] || 0), 0);
+  const efectivo = pagosSum('efectivo');
+  const bancolombia = pagosSum('bancolombia');
+  const nequi = pagosSum('nequi');
+  const otros = Math.max(0, totalMes - efectivo - bancolombia - nequi);
+  const pagos = [
+    { nombre: 'Efectivo', valor: efectivo },
+    { nombre: 'Bancolombia', valor: bancolombia },
+    { nombre: 'Nequi', valor: nequi },
+  ];
+  if (otros > totalMes * 0.01) pagos.push({ nombre: 'Otros', valor: otros });
+
+  const semana = {};
+  for (let i = 1; i <= 84; i++) {
+    const r = dia(sumarDias(hoy, -i));
+    if (r.totalVentas <= 0) continue;
+    const d = fechaUTC(r.fecha).getUTCDay();
+    (semana[d] ||= { dia: d, suma: 0, dias: 0 });
+    semana[d].suma += r.totalVentas;
+    semana[d].dias++;
+  }
+  const porDiaSemana = Object.values(semana).map(s => ({ dia: s.dia, dias: s.dias, promedio: Math.round(s.suma / s.dias) }));
+
+  const horasValidas = horas.filter(h => h.total > 0);
+  const horasRango = horasValidas.length
+    ? horas.filter(h => h.hora >= Math.min(...horasValidas.map(x => x.hora)) && h.hora <= Math.max(...horasValidas.map(x => x.hora)))
+    : [];
+  const horasProm = horasRango.map(h => ({ hora: h.hora, promedio: Math.round(h.total / diasHoras) }));
+
+  const mejorDiaMes = diasDelMes.reduce((a, b) => (b.total > a.total ? b : a), { total: 0 });
+
+  return {
+    hoy, diaActual, diasMes, metaMensual, metaDiaria,
+    nombreMesActual: MESES[mes - 1], nombreMesAnt: MESES[mesAnt - 1],
+    totalHoy, ticketsHoy, totalMes, ticketsMes,
+    ticketPromedio: ticketsMes ? Math.round(totalMes / ticketsMes) : 0,
+    pctMeta: metaMensual ? Math.round((totalMes / metaMensual) * 100) : 0,
+    proyeccion, variacionMismaFecha, antMismaFecha, totalMesAnt: acumAnt[acumAnt.length - 1] || 0,
+    diasDelMes, acumActual, acumAnt, ultimos30, promedio30,
+    diasSobreMeta30: ultimos30.filter(d => d.total >= metaDiaria).length,
+    mejorDiaMes,
+    cajeros: [...cajeros].sort((a, b) => b.total - a.total),
+    pagos, porDiaSemana, horas: horasProm,
+    generadoTexto: generado.toLocaleString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }),
+  };
+}
+
+module.exports = { calcularMetricas, sumarDias, diasEnMes, MESES };
