@@ -409,7 +409,12 @@ async function iniciar() {
   console.log(`📱 Telegram: ${USE_WEBHOOK ? 'WEBHOOK' : 'POLLING'}`);
   console.log(`🧠 IA: ${require('./ia').MODELO} + Groq (respaldo y voz: ${process.env.GROQ_API_KEY ? 'sí' : 'falta GROQ_API_KEY'})`);
   require('./ia').modelosDisponibles().catch(e => console.error('⚠️ Groq: no pude listar modelos:', e?.status || '', e?.message));
-  console.log('🗄️  DB: Supabase');
+  console.log(`🗄️  DB: ${db.PROVEEDOR}`);
+  db.migrarDesdeSupabase().then(r => {
+    if (!r) return;
+    if (r.copiado) console.log(`🗄️  Copié de Supabase a tu PostgreSQL: ${r.config} config, ${r.ventas_pos} días POS, ${r.ventas} ventas, ${r.productos} productos`);
+    else console.log(`🗄️  PostgreSQL propio OK (base ${r.db}: ${r.config} claves de config, ${r.ventas} ventas)`);
+  }).catch(e => console.error('❌ PostgreSQL propio: no pude conectar —', e.message));
   console.log('💻 POS: VectorPOS');
   console.log(`👤 Admin ID: ${ADMIN_ID}`);
   console.log('───────────────────────────────────\n');

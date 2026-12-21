@@ -14,6 +14,11 @@ const path = require('path');
 
 let supabase = null;
 
+// Si hay DATABASE_URL (tu PostgreSQL propio) se usa ese; si no, Supabase.
+// DB_PROVEEDOR=supabase obliga a seguir en Supabase aunque exista DATABASE_URL.
+const PG = process.env.DATABASE_URL && process.env.DB_PROVEEDOR !== 'supabase' ? require('./database-pg') : null;
+const PROVEEDOR = PG ? 'PostgreSQL propio' : 'Supabase';
+
 function getSupabase() {
   if (!supabase) {
     if (!process.env.SUPABASE_URL || !process.env.SUPABASE_KEY) {
@@ -29,6 +34,7 @@ function getSupabase() {
 // ──────────────────────────────────────────────
 
 async function registrarVenta({ vendedor, producto, precio, cantidad = 1, chat, fuente = 'bot' }) {
+  if (PG) return PG.registrarVenta({ vendedor, producto, precio, cantidad, chat, fuente });
   const total = parseFloat(precio) * parseInt(cantidad);
   const { data, error } = await getSupabase()
     .from('ventas')
@@ -49,6 +55,7 @@ async function registrarVenta({ vendedor, producto, precio, cantidad = 1, chat, 
 }
 
 async function obtenerVentas({ desde, hasta, vendedor } = {}) {
+  if (PG) return PG.obtenerVentas({ desde, hasta, vendedor });
   let query = getSupabase().from('ventas').select('*').order('fecha', { ascending: false });
 
   if (desde) query = query.gte('fecha', desde);
@@ -65,6 +72,7 @@ async function obtenerVentas({ desde, hasta, vendedor } = {}) {
 // ──────────────────────────────────────────────
 
 async function guardarDatosPOS({ fecha, total_dia, num_transacciones, raw_data }) {
+  if (PG) return PG.guardarDatosPOS({ fecha, total_dia, num_transacciones, raw_data });
   const { error } = await getSupabase()
     .from('ventas_pos')
     .upsert([{ fecha, total_dia, num_transacciones, raw_data }], { onConflict: 'fecha' });
@@ -73,6 +81,7 @@ async function guardarDatosPOS({ fecha, total_dia, num_transacciones, raw_data }
 }
 
 async function obtenerDatosPOS({ desde, hasta } = {}) {
+  if (PG) return PG.obtenerDatosPOS({ desde, hasta });
   let query = getSupabase().from('ventas_pos').select('*').order('fecha', { ascending: false });
   if (desde) query = query.gte('fecha', desde);
   if (hasta) query = query.lte('fecha', hasta);
@@ -111,6 +120,7 @@ function calcularRankingProductos(ventas) {
 // ──────────────────────────────────────────────
 
 async function agregarProducto({ nombre, precio, stock = 0 }) {
+  if (PG) return PG.agregarProducto({ nombre, precio, stock });
   const { error } = await getSupabase()
     .from('productos')
     .upsert([{ nombre: nombre.trim(), precio: parseFloat(precio), stock: parseInt(stock) }], { onConflict: 'nombre' });
@@ -118,6 +128,7 @@ async function agregarProducto({ nombre, precio, stock = 0 }) {
 }
 
 async function obtenerProductos() {
+  if (PG) return PG.obtenerProductos();
   const { data, error } = await getSupabase().from('productos').select('*').order('nombre');
   if (error) return [];
   return data || [];
@@ -155,7 +166,7 @@ const configCache = {};
 async function obtenerConfig() {
   if (Object.keys(configCache).length > 0) return configCache;
 
-  const { data } = await getSupabase().from('config').select('*');
+  const data = PG ? await PG.todasConfig().catch(() => null) : (await getSupabase().from('config').select('*')).data;
   const cfg = {
     adminNumber: '',
     negocio: 'Perfumería',
@@ -171,8 +182,7 @@ async function obtenerConfig() {
 }
 
 async function actualizarConfig(campos) {
-  const rows = Object.entries(campos).map(([key, value]) => ({ key, value: String(value) }));
-  await getSupabase().from('config').upsert(rows, { onConflict: 'key' });
+  for (const [key, value] of Object.entries(campos)) await guardarConfig(key, String(value));
   Object.assign(configCache, campos);
 }
 
@@ -182,9 +192,8 @@ async function actualizarConfig(campos) {
 // ──────────────────────────────────────────────
 
 async function guardarRequerimiento(descripcion) {
-  const client = getSupabase();
-  const { data } = await client.from('config').select('value').eq('key', 'requerimientos').single();
-  const lista = data?.value ? JSON.parse(data.value) : [];
+  const valor = await leerConfig('requerimientos');
+  const lista = valor ? JSON.parse(valor) : [];
 
   const nuevoId = (lista.length > 0 ? Math.max(...lista.map(r => r.id)) : 0) + 1;
   const nuevo = {
@@ -195,16 +204,13 @@ async function guardarRequerimiento(descripcion) {
   };
   lista.push(nuevo);
 
-  await client.from('config').upsert(
-    [{ key: 'requerimientos', value: JSON.stringify(lista) }],
-    { onConflict: 'key' }
-  );
+  await guardarConfig('requerimientos', JSON.stringify(lista));
   return nuevo;
 }
 
 async function listarRequerimientos() {
-  const { data } = await getSupabase().from('config').select('value').eq('key', 'requerimientos').single();
-  return data?.value ? JSON.parse(data.value) : [];
+  const valor = await leerConfig('requerimientos');
+  return valor ? JSON.parse(valor) : [];
 }
 
 // ──────────────────────────────────────────────
@@ -213,28 +219,22 @@ async function listarRequerimientos() {
 // ──────────────────────────────────────────────
 
 async function listarUsuarios() {
-  const { data } = await getSupabase().from('config').select('value').eq('key', 'usuarios_autorizados').single();
-  return data?.value ? JSON.parse(data.value) : [];
+  const valor = await leerConfig('usuarios_autorizados');
+  return valor ? JSON.parse(valor) : [];
 }
 
 async function agregarUsuario({ chatId, nombre }) {
   const lista = await listarUsuarios();
   if (lista.find(u => u.chatId === chatId)) return false; // ya existe
   lista.push({ chatId, nombre, fecha: new Date().toISOString() });
-  await getSupabase().from('config').upsert(
-    [{ key: 'usuarios_autorizados', value: JSON.stringify(lista) }],
-    { onConflict: 'key' }
-  );
+  await guardarConfig('usuarios_autorizados', JSON.stringify(lista));
   return true;
 }
 
 async function quitarUsuario(chatId) {
   const lista = await listarUsuarios();
   const nueva = lista.filter(u => u.chatId !== chatId);
-  await getSupabase().from('config').upsert(
-    [{ key: 'usuarios_autorizados', value: JSON.stringify(nueva) }],
-    { onConflict: 'key' }
-  );
+  await guardarConfig('usuarios_autorizados', JSON.stringify(nueva));
   return lista.length !== nueva.length;
 }
 
@@ -252,13 +252,13 @@ async function marcarContenidoPublicado(fecha, red) {
   const key = `contenido_${fecha}_${red}`;
   const hora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: true });
   const value = JSON.stringify({ done: true, hora });
-  await getSupabase().from('config').upsert([{ key, value }], { onConflict: 'key' });
+  await guardarConfig(key, value);
 }
 
 async function obtenerEstadoContenido(fecha) {
   const redes = ['whatsapp', 'instagram', 'tiktok'];
   const keys = redes.map(r => `contenido_${fecha}_${r}`);
-  const { data } = await getSupabase().from('config').select('key, value').in('key', keys);
+  const data = PG ? await PG.configPorClaves(keys) : (await getSupabase().from('config').select('key, value').in('key', keys)).data;
   const estado = { whatsapp: null, instagram: null, tiktok: null };
   if (data) {
     for (const row of data) {
@@ -271,8 +271,8 @@ async function obtenerEstadoContenido(fecha) {
 
 async function obtenerEstadoSemana(desde, hasta) {
   // Obtener todos los registros de contenido en el rango
-  const { data } = await getSupabase().from('config').select('key, value')
-    .like('key', 'contenido_%');
+  const data = PG ? await PG.configPorPrefijo('contenido_')
+    : (await getSupabase().from('config').select('key, value').like('key', 'contenido_%')).data;
   const dias = {};
   if (data) {
     for (const row of data) {
@@ -289,15 +289,49 @@ async function obtenerEstadoSemana(desde, hasta) {
 }
 
 async function guardarConfig(key, value) {
+  if (PG) return PG.guardarConfig(key, value);
   await getSupabase().from('config').upsert([{ key, value }], { onConflict: 'key' });
 }
 
 async function leerConfig(key) {
+  if (PG) return PG.leerConfig(key);
   const { data } = await getSupabase().from('config').select('value').eq('key', key).single();
   return data?.value || null;
 }
 
+// ──────────────────────────────────────────────
+// PASO DE SUPABASE → POSTGRESQL PROPIO
+// Si tu PostgreSQL no tiene la configuración del bot (usuarios, memoria, etc.)
+// y Supabase sigue configurado, copia los datos una sola vez al arrancar.
+// ──────────────────────────────────────────────
+
+async function leerTodoSupabase(tabla) {
+  const filas = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await getSupabase().from(tabla).select('*').range(desde, desde + 999);
+    if (error) throw new Error(`${tabla}: ${error.message}`);
+    filas.push(...(data || []));
+    if (!data || data.length < 1000) return filas;
+  }
+}
+
+async function migrarDesdeSupabase() {
+  if (!PG) return null;
+  const estado = await PG.probar();
+  if (Number(estado.config) > 0 || !process.env.SUPABASE_URL || !process.env.SUPABASE_KEY) return { copiado: false, ...estado };
+  const r = { config: 0, ventas: 0, ventas_pos: 0, productos: 0 };
+  for (const f of await leerTodoSupabase('config')) { await PG.guardarConfig(f.key, f.value); r.config++; }
+  for (const f of await leerTodoSupabase('ventas_pos')) { await PG.guardarDatosPOS(f); r.ventas_pos++; }
+  for (const f of await leerTodoSupabase('productos').catch(() => [])) { await PG.agregarProducto(f); r.productos++; }
+  if (Number(estado.ventas) === 0) {
+    for (const f of await leerTodoSupabase('ventas').catch(() => [])) { await PG.importarVenta(f); r.ventas++; }
+  }
+  return { copiado: true, ...r };
+}
+
 module.exports = {
+  PROVEEDOR,
+  migrarDesdeSupabase,
   registrarVenta,
   obtenerVentas,
   guardarDatosPOS,

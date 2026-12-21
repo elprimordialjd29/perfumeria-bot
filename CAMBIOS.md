@@ -54,3 +54,16 @@
 | `PGSSL` | `true` si la base está en tu servidor | con `DATABASE_URL` |
 | `IA_PROVEEDOR` | `groq` = solo gratis aunque haya clave de Claude | no |
 | `CLAUDE_MODEL` | cambiar el modelo de Claude (de pago) | no |
+
+## Base de datos en tu propio servidor (PostgreSQL)
+
+- Si existe `DATABASE_URL`, el bot guarda **todo** (usuarios autorizados, memoria, requerimientos,
+  ventas, datos del POS, contenido de redes) en tu PostgreSQL en vez de Supabase (`database-pg.js`).
+- Al arrancar crea las tablas que falten (`config`, `ventas`, `ventas_pos`, `productos`) sin tocar
+  las que ya migraste.
+- Si tu PostgreSQL no tiene la configuración del bot y Supabase sigue configurado, la copia una sola
+  vez (config, días del POS, productos y, si la tabla está vacía, ventas).
+- El histórico y las gráficas (`historico.js`) usan la misma `DATABASE_URL`.
+- `DB_PROVEEDOR=supabase` obliga a seguir en Supabase aunque exista `DATABASE_URL`.
+- Groq: si un modelo ya no existe, el bot pide a Groq la lista real y usa los disponibles
+  (hoy `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/...`). Lo mismo para la voz (Whisper).
