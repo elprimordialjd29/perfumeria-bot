@@ -88,3 +88,13 @@
   página: el bot pregunta `/api/yo` al servidor de clientes y solo responde a rol admin.
 - `web-clientes/`: copia de la página de clientes con la pestaña nueva «Reportes» (cifras del mes,
   ranking de cajeros, todos los informes de Telegram y las 7 gráficas).
+
+### Velocidad y bloqueos (21 dic 2026, tarde)
+- VectorPOS solo admite un navegador a la vez. «Top vendidos» pedía la sesión y el catálogo al mismo
+  tiempo y se esperaban entre sí 3 min: ahora van uno tras otro y el mapa de categorías se guarda 1 hora.
+- La lectura del mes se comparte: si dos informes la piden a la vez se hace una sola, y el reporte
+  general y el análisis libre aceptan una de hace menos de 5 min (`ventasDiariasRecientes`).
+  El monitor automático sigue leyendo fresco para no retrasar el aviso de ventas nuevas.
+- Análisis libre: los tres informes de hoy se leían a la vez sobre la misma página (podían mezclarse);
+  ahora van en orden.
+- La página de clientes con la pestaña «Reportes» quedó publicada en producción en Vercel.
