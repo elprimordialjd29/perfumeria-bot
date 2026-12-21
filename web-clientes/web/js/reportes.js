@@ -134,7 +134,9 @@ export async function vistaReportes(h, avisar) {
           h('strong', {}, varTxt), ` vs ${m.nombreMesAnt} a la misma fecha (${pesos(m.antMismaFecha)}) · ${m.nombreMesAnt} cerró en ${pesos(m.totalMesAnt)}`)], 'principal'),
       tile('Hoy', pesos(m.totalHoy), m.ticketsHoy ? `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}` : 'Caja abierta · se cuenta en vivo'),
       tile('Necesario por día', pesos(necesario), `${m.diasMes - m.diaActual + 1} días quedan, contando hoy`),
-      tile('Proyección al cierre', pesos(m.proyeccion), m.proyeccion >= m.metaMensual ? '✓ Alcanza la meta' : `Faltarían ${pesos(m.metaMensual - m.proyeccion)}`,
+      tile('Si seguimos a este ritmo', pesos(m.proyeccion),
+        `Así cerraría ${m.nombreMesActual}: promedio de ${pesos(m.proyeccion / m.diasMes)} por día × ${m.diasMes} días. `
+          + (m.proyeccion >= m.metaMensual ? '✓ Alcanza la meta' : `Quedarían faltando ${pesos(m.metaMensual - m.proyeccion)} para la meta`),
         null, m.proyeccion >= m.metaMensual ? 'bien' : 'alerta'),
       tile('Ticket promedio', pesos(m.ticketPromedio), `${m.ticketsMes} ventas en el mes`),
     );

@@ -390,6 +390,54 @@ async function correrCompra() {
   log('Recorrido 5 terminado (no se guardó nada).');
 }
 
+// Recorrido 6 (solo lectura): filas de producto de una factura existente (solo se mira, sin guardar)
+// y la fila nueva que crea «Agregar producto» en una factura en blanco (no se guarda).
+async function correrCompraFilas() {
+  log('Recorrido 6 (solo lectura): filas de la factura de compra…');
+  const { browser, page } = await monitor.crearSesionPOS();
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)).replace(/\s*\n\s*/g, ' ⏎ '); for (let i = 0; i < s.length; i += 700) log(`F6 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
+  const filas = () => page.evaluate(() => {
+    const t = document.querySelector('#tEditarFactura tbody');
+    if (!t) return { n: 0 };
+    const rows = [...t.rows];
+    return {
+      n: rows.length,
+      html: rows.slice(0, 2).map(r => r.outerHTML.replace(/\s+/g, ' ').slice(0, 2500)),
+      valores: rows.slice(0, 25).map(r => [...r.querySelectorAll('input, select')].map(e => `${e.name || e.id || e.className.toString().slice(0, 20)}=${e.tagName === 'SELECT' ? e.options[e.selectedIndex]?.text : e.value}`).join(' ; ')),
+      total: document.querySelector('#tEditarFacturaTotales')?.innerText.replace(/\s+/g, ' '),
+    };
+  });
+  try {
+    await page.goto(`${base}/index.php?r=compras/editarFactura&idFactura=10122026&idSyA=A21431100100001&tercero=504&fecha=2026-12-11`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await esperar(2500);
+    trozos('existente', await filas());
+    trozos('cabecera existente', await page.evaluate(() => ({ prov: document.querySelector('#txtProveedor')?.value, fact: document.querySelector('#idFactura')?.value, medio: document.querySelector('#medioPago')?.value })));
+    // Factura en blanco: «Agregar producto» y ver la fila (no se guarda)
+    await page.goto(`${base}/index.php?r=compras/nuevaFactura&idSyA=A21431100100001`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await esperar(1500);
+    const js = await page.evaluate(() => [...document.scripts].filter(s => !s.src).map(s => s.textContent).join('\n'));
+    const trozosJs = ['btnNuevaFila', 'btnGrabarFactura', 'agregarFila', 'autocomplete', 'nuevaFila', 'guardar', 'medida', 'ajax', 'url'].flatMap(k => {
+      const out = []; let i = -1; while ((i = js.indexOf(k, i + 1)) >= 0 && out.length < 3) out.push(js.slice(Math.max(0, i - 150), i + 450)); return out.map(x => `«${k}» ${x}`);
+    });
+    for (const [n, x] of trozosJs.entries()) trozos(`js${n}`, x);
+    await page.click('#btnNuevaFila');
+    await esperar(3000);
+    trozos('nueva fila', await filas());
+    trozos('modal', await page.evaluate(() => { const m = document.querySelector('#dlgFactura'); return m ? { visible: !!(m.offsetParent || m.classList.contains('show')), html: m.innerHTML.replace(/\s+/g, ' ').slice(0, 2000) } : null; }));
+    const inp = await page.$('#tEditarFactura tbody input[type=text], #tEditarFactura tbody input:not([type])');
+    if (inp) {
+      await inp.type('9PM', { delay: 90 });
+      await esperar(2500);
+      trozos('opciones 9PM', await page.evaluate(() => [...document.querySelectorAll('ul.ui-autocomplete li')].filter(e => e.offsetParent).map(e => e.innerText.trim()).slice(0, 20)));
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido 6 terminado (no se guardó nada).');
+}
+
 async function correr() {
   log('Recorrido de solo lectura por VectorPOS…');
   const mapa = { fecha: new Date().toISOString(), sitios: [] };
@@ -413,4 +461,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correr, correrCaja, correrFormularios, correrGasto, correrCompra, leerPantalla, leerVisible };
+module.exports = { correr, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
