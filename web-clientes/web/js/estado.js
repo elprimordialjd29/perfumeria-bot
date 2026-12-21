@@ -1,7 +1,7 @@
 // Pestaña «Estado» (solo administrador): cómo están Chu (Railway), el servidor, la base de
 // datos y los servicios; cuánto consumen, si se cayeron y cuándo. Se actualiza sola cada 30 s.
 import { pedirBot } from './chu-api.js';
-import { lineaTiempo } from './graficas.js';
+import { lineaTiempo } from './grafica-tiempo.js';
 
 const REFRESCO_MS = 30000;
 const CLAVE = 'chu_estado_v1';
