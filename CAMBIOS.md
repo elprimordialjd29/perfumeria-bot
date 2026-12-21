@@ -109,3 +109,11 @@
 - Funciona en Telegram (botones) y en la página web (Habla con Chu, por voz o texto; `POST /api/panel/accion`).
 - Mercancía (esencias, envases, alcohol) no se registra como gasto: va como factura de compra (siguiente paso).
 - Recorridos 3 y 4 (solo lectura) mapearon los formularios de gasto, compra e inventario.
+
+## Filtro de meses y Excel en la página (21 dic 2026, noche)
+
+- **Reportes → Resumen**: chips «Todos» + Enero…Diciembre, rango Desde/Hasta y año. El mes actual muestra las gráficas de siempre; cualquier otro período muestra sus cifras y gráficas con el histórico exacto (PostgreSQL). Tocar un mes estando en «Todos» deja solo ese mes.
+- **Descargar Excel** (.xlsx real, sin librerías): Resumen, Ventas por día, Ventas por mes, Cajeros, Cajeros por mes, Ventas por hora, Inventario, Por reponer y Clientes. Pesos con formato, fechas reales, filtros, encabezado fijo y totales con fórmula.
+- Bot: `/api/panel/historial?anio=` y `/api/panel/inventario` (inventario en filas con estado y qué comprar).
+- Informes en la página: las líneas «_Subtotal …: $…_» ya no muestran los guiones bajos.
+- Vercel producción: `dpl_DXVmznmFeBB9pAZiV4scXp4TCF2A` (antes `dpl_2HwnDLpqywPKcCzc9NJKDveK6mHy`, para volver atrás).
