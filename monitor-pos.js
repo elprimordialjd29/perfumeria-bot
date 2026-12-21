@@ -2656,6 +2656,8 @@ async function generarMensajeDiagnostico() {
 }
 
 module.exports = {
+  BASE,
+  _loginApp,
   ventasDiariasRecientes,
   monitorearVentasDiarias,
   generarMensajeMeta,

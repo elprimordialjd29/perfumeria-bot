@@ -1,0 +1,151 @@
+/**
+ * Recorrido de SOLO LECTURA por VectorPOS para aprender cómo están hechas sus pantallas
+ * (menús, formularios de venta, compras, gastos e inventario).
+ *
+ * - Nunca hace clic en guardar/enviar ni llena campos.
+ * - Solo abre enlaces del mismo sitio y salta cualquiera que pueda cambiar algo
+ *   (borrar, anular, abrir o cerrar caja, salir, etc.).
+ * - Deja todo en el log con el prefijo 🧭 y lo guarda en config `mapa_vectorpos`
+ *   para que Chu lo use después.
+ */
+// monitor-pos se carga al correr (así leerPantalla se puede probar sin navegador)
+const monitor = new Proxy({}, { get: (_, k) => require('./monitor-pos')[k] });
+
+const PELIGRO = /delete|borrar|elimin|anular|cerrar|cierre|apertura|abrir|logout|salir|cancel|desactiv|activar|reset|restaur|import|enviar|send|pagar|aprobar|confirm|generar|duplicar|clonar|vaciar|sincron|recalcul|procesar|ejecutar|masiv|backup|respaldo/i;
+const INTERES = /venta|vender|factur|pos|caja|gasto|egreso|compra|ingreso|inventar|ajuste|entrada|salida|traslado|kardex|producto|receta|insumo|proveedor|cliente|costo|precio|movimiento|bodega|create|crear|nuevo|cuenta|pago|categor|medida|combo|adicion|conteo/i;
+const MAX_PAGINAS = 45;
+
+const corto = (s, n = 900) => String(s).replace(/\s+/g, ' ').slice(0, n);
+function log(...partes) {
+  const linea = partes.map(p => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ');
+  for (let i = 0; i < linea.length; i += 900) console.log('🧭 ' + linea.slice(i, i + 900));
+}
+
+/** Lee la estructura visible de la página (sin tocar nada). */
+async function leerPantalla(page) {
+  return page.evaluate(() => {
+    const txt = el => (el?.innerText || el?.value || el?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 70);
+    const etiqueta = el => {
+      if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) return txt(l); }
+      const l = el.closest('label'); if (l) return txt(l);
+      const g = el.closest('.form-group, .input-group, td, .col, .field');
+      const l2 = g && g.querySelector('label, .control-label, th');
+      return l2 ? txt(l2) : (el.placeholder || el.title || '');
+    };
+    const campo = e => {
+      const c = { t: e.tagName === 'INPUT' ? e.type : e.tagName.toLowerCase(), n: e.name || undefined, id: e.id || undefined, l: etiqueta(e) || undefined };
+      if (e.required) c.req = 1;
+      if (e.readOnly || e.disabled) c.ro = 1;
+      if (e.tagName === 'SELECT') {
+        const ops = [...e.options].map(o => o.text.trim()).filter(Boolean);
+        c.op = ops.slice(0, 12).join('|') + (ops.length > 12 ? `|…(${ops.length})` : '');
+      }
+      if (e.type === 'hidden' && e.value && !/csrf/i.test(e.name)) c.v = String(e.value).slice(0, 30);
+      return c;
+    };
+    const visibles = el => !/csrf/i.test(el.name || '');
+    const forms = [...document.querySelectorAll('form')].map(f => ({
+      accion: f.getAttribute('action'), metodo: f.method, id: f.id || undefined,
+      campos: [...f.querySelectorAll('input, select, textarea')].filter(visibles).map(campo).slice(0, 60),
+      botones: [...f.querySelectorAll('button, input[type=submit], input[type=button]')].map(txt).filter(Boolean).slice(0, 15),
+    })).filter(f => f.campos.length);
+    const sueltos = [...document.querySelectorAll('input, select, textarea')]
+      .filter(e => !e.closest('form') && e.type !== 'hidden' && visibles(e)).map(campo).slice(0, 40);
+    const botones = [...document.querySelectorAll('button, a.btn, [role=button], input[type=button]')]
+      .map(txt).filter(Boolean);
+    return {
+      titulo: document.title,
+      encabezados: [...document.querySelectorAll('h1, h2, h3, .panel-title, .box-title, .card-title')].map(txt).filter(Boolean).slice(0, 8),
+      forms, sueltos,
+      botones: [...new Set(botones)].slice(0, 40),
+      tablas: [...document.querySelectorAll('table')].map(t => [...t.querySelectorAll('th')].map(txt).join('|')).filter(Boolean).slice(0, 4),
+    };
+  });
+}
+
+/** Todos los enlaces del menú: texto + destino */
+async function leerEnlaces(page) {
+  return page.evaluate(() => [...document.querySelectorAll('a[href]')].map(a => {
+    // texto del menú padre (para saber en qué sección está)
+    const padre = a.closest('li.dropdown, li.treeview, .nav-item, .submenu, ul')?.parentElement?.querySelector(':scope > a, :scope > span');
+    return {
+      texto: (a.innerText || a.title || '').trim().replace(/\s+/g, ' ').slice(0, 60),
+      href: a.href,
+      seccion: padre ? (padre.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 40) : '',
+    };
+  }).filter(x => x.href && !x.href.startsWith('javascript')));
+}
+
+const ruta = href => { try { const u = new URL(href); return u.searchParams.get('r') || u.pathname + u.hash; } catch { return href; } };
+
+async function recorrerSitio(page, base, nombre) {
+  const hallazgos = { sitio: nombre, menu: [], pantallas: {} };
+  await page.goto(base + '/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 1500));
+  log(`== ${nombre}: inicio ${page.url()}`);
+
+  const enlaces = await leerEnlaces(page);
+  const host = new URL(base).host;
+  const vistos = new Set();
+  for (const e of enlaces) {
+    let h; try { h = new URL(e.href); } catch { continue; }
+    if (h.host !== host) continue;
+    const r = ruta(e.href);
+    if (vistos.has(r)) continue;
+    vistos.add(r);
+    hallazgos.menu.push({ texto: e.texto, seccion: e.seccion, ruta: r });
+  }
+  log(`${nombre} MENU (${hallazgos.menu.length}):`, hallazgos.menu.map(m => `${m.seccion ? m.seccion + ' › ' : ''}${m.texto || '?'} = ${m.ruta}`).join(' ; '));
+
+  // Pantalla de inicio
+  hallazgos.pantallas['(inicio)'] = await leerPantalla(page).catch(e => ({ error: e.message }));
+  log(`${nombre} PANTALLA (inicio):`, hallazgos.pantallas['(inicio)']);
+
+  const candidatos = hallazgos.menu
+    .filter(m => !PELIGRO.test(m.ruta) && !PELIGRO.test(m.texto) && (INTERES.test(m.ruta) || INTERES.test(m.texto)))
+    .slice(0, MAX_PAGINAS);
+  for (const m of candidatos) {
+    const url = /^[a-z0-9_-]+\/[a-z0-9_-]+/i.test(m.ruta) ? `${base}/index.php?r=${m.ruta}` : base + m.ruta;
+    try {
+      await page.goto(url, { waitUntil: 'networkidle2', timeout: 25000 });
+      await new Promise(r => setTimeout(r, 800));
+      const p = await leerPantalla(page);
+      hallazgos.pantallas[m.ruta] = { texto: m.texto, ...p };
+      log(`${nombre} PANTALLA ${m.ruta} «${m.texto}»:`, p);
+      // Enlaces nuevos dentro de la pantalla (p. ej. botón "Crear gasto"): solo se registran
+      const internos = (await leerEnlaces(page))
+        .filter(x => { try { return new URL(x.href).host === host; } catch { return false; } })
+        .map(x => `${x.texto}=${ruta(x.href)}`)
+        .filter(x => /create|crear|nuevo|agregar|registrar/i.test(x));
+      if (internos.length) log(`${nombre} ENLACES-CREAR en ${m.ruta}:`, [...new Set(internos)].slice(0, 15).join(' ; '));
+    } catch (e) {
+      log(`${nombre} PANTALLA ${m.ruta}: error ${e.message}`);
+    }
+  }
+  return hallazgos;
+}
+
+async function correr() {
+  log('Recorrido de solo lectura por VectorPOS…');
+  const mapa = { fecha: new Date().toISOString(), sitios: [] };
+  const { browser, page } = await monitor.crearSesionPOS();
+  try {
+    mapa.sitios.push(await recorrerSitio(page, monitor.BASE || 'https://pos.vectorpos.com.co', 'POS'));
+    // Segunda parte: app.vectorpos.com.co (caja / ventas), con su propio inicio de sesión
+    if (monitor._loginApp) {
+      const app = await browser.newPage();
+      await app.setViewport({ width: 1280, height: 800 });
+      try {
+        await monitor._loginApp(app, process.env.VECTORPOS_USER, process.env.VECTORPOS_PASS);
+        await new Promise(r => setTimeout(r, 2500));
+        mapa.sitios.push(await recorrerSitio(app, 'https://app.vectorpos.com.co', 'APP'));
+      } catch (e) { log('APP: no pude entrar —', e.message); }
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido terminado.');
+  return mapa;
+}
+
+module.exports = { correr, leerPantalla };

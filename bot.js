@@ -571,6 +571,19 @@ async function lanzarAutoprueba(chatId) {
 }
 
 async function postIniciar() {
+  // Recorrido de solo lectura por VectorPOS (una vez por valor de EXPLORAR)
+  if (process.env.EXPLORAR) {
+    setTimeout(async () => {
+      try {
+        const hecha = await db.leerConfig('exploracion_hecha');
+        if (hecha === process.env.EXPLORAR) return;
+        await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
+        const mapa = await require('./explorar-pos').correr();
+        await db.guardarConfig('mapa_vectorpos', JSON.stringify(mapa)).catch(e => console.error('🧭 guardar mapa:', e.message));
+      } catch (e) { console.error('🧭 Recorrido VectorPOS:', e.message); }
+    }, 60000);
+  }
+
   // Autoprueba única por despliegue cuando cambia la variable AUTOPRUEBA
   if (process.env.AUTOPRUEBA) {
     setTimeout(async () => {
