@@ -388,8 +388,27 @@ bot.on('callback_query', async (callbackQuery) => {
     await bot.answerCallbackQuery(callbackQuery.id, { text: decision === 'si' ? 'Registrando en VectorPOS…' : '' }).catch(() => {});
     await bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: callbackQuery.message.message_id }).catch(() => {});
     try {
-      if (decision === 'si') await bot.sendMessage(chatId, '⏳ Registrando en VectorPOS…').catch(() => {});
-      const r = await require('./registros').decidir(id, decision, { esAdmin });
+      // Al registrar, el mensaje «⏳ Registrando…» se va editando con cada paso que Chu hace en VectorPOS
+      let progreso = null, pintar = null;
+      if (decision === 'si' && esAdmin) {
+        const asistente = require('./asistente');
+        const aviso = await bot.sendMessage(chatId, '⏳ Registrando en VectorPOS…').catch(() => null);
+        const pend = require('./registros')._pendientes.get(id);
+        progreso = asistente.crearTrabajo(pend?.tipo === 'compra' ? '📦 Registrando la compra en VectorPOS' : pend ? '🧾 Registrando el gasto en VectorPOS' : 'Registrando en VectorPOS');
+        if (aviso) {
+          let ultimoTexto = '';
+          pintar = asistente.cadaTanto(async () => {
+            const texto = asistente.pasosComoTexto(progreso);
+            if (texto === ultimoTexto) return;
+            ultimoTexto = texto;
+            await bot.editMessageText(texto, { chat_id: chatId, message_id: aviso.message_id, parse_mode: 'Markdown' })
+              .catch(() => bot.editMessageText(texto.replace(/[*_`]/g, ''), { chat_id: chatId, message_id: aviso.message_id }).catch(() => {}));
+          });
+          progreso.alCambiar(() => pintar());
+        }
+      }
+      const r = await require('./registros').decidir(id, decision, { esAdmin, progreso });
+      if (progreso) { progreso.terminar(r); await pintar?.(true); }
       await enviarRespuesta(chatId, '', r);
     } catch (e) {
       console.error('❌ Error registrando:', e.message);

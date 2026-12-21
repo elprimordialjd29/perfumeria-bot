@@ -1,0 +1,95 @@
+/* Chu, el asistente: orbe que respira, voz, conversación, registro en vivo y «Chu te avisa» */
+:root { --naranja: #FF9F0A; }
+
+/* Orbe de Chu: amarillo del logo; cambia según escucha, piensa o habla */
+.orbe { display: inline-block; flex: none; width: .85rem; height: .85rem; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #FFF3B0 0%, var(--acento) 45%, #B8960F 100%);
+  box-shadow: 0 0 10px rgba(255, 222, 89, .45); vertical-align: middle; }
+.orbe.grande { width: 2.4rem; height: 2.4rem; box-shadow: 0 0 18px rgba(255, 222, 89, .35); transition: transform .2s; }
+.dialogo-chu[data-fase="escuchando"] .orbe.grande { background: radial-gradient(circle at 35% 30%, #FFC2BD 0%, var(--rojo) 50%, #8E1C14 100%); box-shadow: 0 0 22px rgba(255, 69, 58, .5); animation: orbe-latir 1.1s ease-in-out infinite; }
+.dialogo-chu[data-fase="pensando"] .orbe.grande { animation: orbe-pensar 1.4s ease-in-out infinite; }
+.dialogo-chu[data-fase="hablando"] .orbe.grande { animation: orbe-hablar .55s ease-in-out infinite alternate; }
+@keyframes orbe-latir { 50% { transform: scale(1.12); } }
+@keyframes orbe-pensar { 50% { opacity: .55; transform: scale(.88); } }
+@keyframes orbe-hablar { from { transform: scale(.92); box-shadow: 0 0 10px rgba(255, 222, 89, .3); } to { transform: scale(1.1); box-shadow: 0 0 28px rgba(255, 222, 89, .65); } }
+
+/* Cabecera del chat */
+.chu-titulo { display: flex; align-items: center; gap: .8rem; min-width: 0; }
+.chu-botones { display: flex; align-items: center; gap: .45rem; flex: none; }
+.icono-chu { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.4rem; min-width: 2.4rem; padding: 0 .7rem; justify-content: center;
+  background: var(--superficie-2); color: var(--tinta); border-radius: 999px; font-size: .88rem; font-weight: 600; }
+.icono-chu svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icono-chu[aria-pressed="true"] { background: var(--acento); color: #000; }
+.icono-chu:not(.conversar)[aria-pressed="true"] .tachado, .icono-chu:not(.conversar)[aria-pressed="false"] .ondas { display: none; }
+.icono-chu:not(.conversar)[aria-pressed="false"] { color: var(--suave); }
+.icono-chu.conversar[aria-pressed="true"] { animation: pulso-amarillo 1.6s ease-out infinite; }
+@keyframes pulso-amarillo { 0% { box-shadow: 0 0 0 0 rgba(255, 222, 89, .5); } 100% { box-shadow: 0 0 0 12px rgba(255, 222, 89, 0); } }
+@media (max-width: 560px) {
+  .icono-chu.conversar span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .icono-chu { padding: 0; }
+  .chu-sub { display: none; }
+  .dialogo-chu .informe-cabecera { padding: .8rem 1rem; }
+}
+
+/* Micrófono: el brillo sigue el volumen de la voz */
+.mic.grabando { animation: none; box-shadow: 0 0 0 calc(var(--nivel, 0) * 14px + 2px) rgba(255, 69, 58, .35); transition: box-shadow .08s linear; }
+
+.pista-voz { flex-basis: 100%; margin: .1rem 0 0; color: var(--suave); font-size: .8rem; }
+
+/* Registro en vivo */
+.msg.trabajo { width: min(100%, 30rem); border: 1px solid var(--linea); background: var(--superficie); }
+.msg.trabajo[data-estado="ok"] { border-color: rgba(48, 209, 88, .5); }
+.msg.trabajo[data-estado="error"] { border-color: rgba(255, 69, 58, .55); }
+.trabajo-cabecera { display: flex; align-items: center; gap: .55rem; }
+.trabajo-cabecera strong { flex: 1; min-width: 0; font-weight: 600; }
+.msg.trabajo[data-estado="en_curso"] .trabajo-cabecera .orbe { animation: orbe-pensar 1.2s ease-in-out infinite; }
+.msg.trabajo[data-estado="ok"] .trabajo-cabecera .orbe { background: var(--verde); box-shadow: 0 0 10px rgba(48, 209, 88, .5); }
+.msg.trabajo[data-estado="error"] .trabajo-cabecera .orbe { background: var(--rojo); box-shadow: 0 0 10px rgba(255, 69, 58, .5); }
+.trabajo-seg { color: var(--suave); font-size: .82rem; font-variant-numeric: tabular-nums; }
+.pasos { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.paso { display: grid; grid-template-columns: 1.3rem 1fr; gap: .55rem; align-items: start; font-size: .92rem; line-height: 1.4; animation: aparecer .25s ease-out; }
+.paso small { display: block; color: #FF8A80; font-size: .82rem; }
+.paso.hecho { color: var(--suave); }
+.paso-icono { width: 1.3rem; height: 1.3rem; border-radius: 50%; display: grid; place-items: center; font-size: .75rem; font-weight: 700; margin-top: .05rem; }
+.paso.hecho .paso-icono { background: rgba(48, 209, 88, .18); color: var(--verde); }
+.paso.error .paso-icono { background: rgba(255, 69, 58, .2); color: var(--rojo); }
+.paso.en_curso .paso-icono { border: 2px solid rgba(255, 222, 89, .25); border-top-color: var(--acento); animation: girar .8s linear infinite; }
+.paso.en_curso { color: var(--tinta); font-weight: 600; }
+@keyframes girar { to { transform: rotate(360deg); } }
+
+/* «Chu te avisa» (arriba en Reportes → Resumen) */
+.tarjeta-aviso { background: linear-gradient(160deg, #26240F 0%, var(--superficie) 55%); border-radius: var(--radio); padding: 1.1rem 1.2rem; margin-bottom: .9rem; display: grid; gap: .9rem; }
+.aviso-cabecera { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.aviso-cabecera h2 { font-size: 1.35rem; display: flex; align-items: center; gap: .6rem; }
+.aviso-cabecera .orbe { width: 1.1rem; height: 1.1rem; }
+.aviso-cuerpo { display: grid; gap: 1rem; }
+@media (min-width: 900px) { .aviso-cuerpo { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+.aviso-esqueleto { height: 7rem; border-radius: 12px; }
+.medidores { display: grid; gap: .9rem; }
+.medidor-fila { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.medidor-titulo { color: var(--suave); font-size: .8rem; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.medidor-fila strong { font-family: var(--display); font-weight: 400; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.medidor .barra-meta { margin-top: .35rem; }
+.medidor-detalle { margin: .4rem 0 0; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.medidor-detalle .falta { color: var(--naranja); }
+.medidor-detalle .cumplida { color: var(--verde); }
+.aviso-bloque h3 { margin: 0 0 .45rem; font-size: .8rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--acento); display: flex; align-items: center; gap: .45rem; }
+.aviso-bloque .cuenta { background: rgba(255, 159, 10, .18); color: var(--naranja); border-radius: 999px; padding: 0 .5rem; font-size: .78rem; }
+.lista-aviso { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
+.lista-aviso li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .6rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid rgba(255, 255, 255, .06); font-size: .92rem; }
+.lista-aviso li:last-child { border-bottom: 0; }
+.lista-aviso .nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista-aviso .cifra { font-variant-numeric: tabular-nums; color: var(--suave); white-space: nowrap; }
+.pildora { font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .1rem .5rem; min-width: 4.4rem; text-align: center; }
+.pildora.agotado { background: rgba(255, 69, 58, .2); color: #FF8A80; }
+.pildora.critico { background: rgba(255, 159, 10, .2); color: var(--naranja); }
+.pildora.bajo { background: rgba(255, 222, 89, .14); color: var(--acento); }
+.lista-aviso.top .puesto { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; background: var(--superficie-2); font-size: .78rem; font-weight: 700; }
+.lista-aviso.top li:first-child .puesto { background: var(--acento); color: #000; }
+.aviso-nota { margin: .4rem 0 0; color: var(--suave); font-size: .85rem; }
+.aviso-pie { margin: 0; color: var(--suave); font-size: .8rem; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orbe, .orbe.grande, .icono-chu.conversar[aria-pressed="true"], .paso, .paso.en_curso .paso-icono,
+  .dialogo-chu[data-fase] .orbe.grande, .msg.trabajo .orbe { animation: none !important; }
+}

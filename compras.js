@@ -237,7 +237,17 @@ async function prepararCompra(texto, { esAdmin = true } = {}) {
   const p = { tipo: 'compra', ...r, creado: Date.now(), texto };
   pendientes.set(id, p);
   console.log(`📦 Compra preparada ${id}: ${p.proveedor} · ${p.items.length} productos · ${pesos(total)}`);
-  return { tipo: 'confirmar', texto: resumen(p), acciones: acciones(id, p) };
+  return confirmacion(id, p);
+}
+
+/** Resumen con botones, y lo que Chu dice en voz alta. */
+function confirmacion(id, p) {
+  const { pesosHablados } = require('./asistente');
+  const total = p.items.reduce((a, i) => a + i.total, 0);
+  const medio = { Efectivo: 'en efectivo', Tarjeta: 'por transferencia', Credito: 'a crédito' }[p.medio] || '';
+  const que = p.items.length === 1 ? p.items[0].producto : `${p.items.length} productos`;
+  const voz = `Voy a registrar la compra a ${p.proveedor}: ${que}, por ${pesosHablados(total)}, ${medio}. ¿La registro?`;
+  return { tipo: 'confirmar', texto: resumen(p), acciones: acciones(id, p), voz };
 }
 
 // ─────────────────────────────────────────────
@@ -266,18 +276,24 @@ async function elegirDeLista(page, campo, texto, { exacto = false } = {}) {
   return elegido.t;
 }
 
-async function registrarEnPOS(p, estado = {}) {
+const SIN_PASOS = { paso() {}, error() {} };
+
+async function registrarEnPOS(p, estado = {}, P = SIN_PASOS) {
   const base = monitor().BASE || 'https://pos.vectorpos.com.co';
+  P.paso('Entrando a VectorPOS');
   const { browser, page } = await monitor().crearSesionPOS();
   try {
+    P.paso('Abriendo una factura de compra nueva');
     await page.goto(`${base}/index.php?r=compras/nuevaFactura&idSyA=A21431100100001`, { waitUntil: 'networkidle2', timeout: 30000 });
     await page.waitForSelector('#txtProveedor', { visible: true, timeout: 20000 });
     await esperar(800);
     // 1. Proveedor (obligatorio antes de agregar productos)
+    P.paso(`Buscando al proveedor «${p.proveedor}»`);
     let proveedor = await elegirDeLista(page, await page.$('#txtProveedor'), p.proveedor);
     if (!proveedor && normal(p.proveedor) !== normal(PROVEEDOR_GENERICO)) proveedor = await elegirDeLista(page, await page.$('#txtProveedor'), PROVEEDOR_GENERICO);
     if (!proveedor) throw new Error(`no encontré al proveedor «${p.proveedor}» en VectorPOS`);
     // 2. Cabecera
+    P.paso(`Proveedor: ${proveedor} · factura ${p.factura} · ${p.fecha} · ${MEDIOS[p.medio] || p.medio}`);
     await page.click('#idFactura', { clickCount: 3 }); await page.keyboard.press('Backspace');
     await page.type('#idFactura', p.factura, { delay: 30 });
     await page.$eval('#fecha', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, p.fecha);
@@ -294,7 +310,8 @@ async function registrarEnPOS(p, estado = {}) {
     }, p.medio);
     if (!medio) throw new Error(`no encontré el medio de pago «${p.medio}» en VectorPOS`);
     // 3. Productos
-    for (const item of p.items) {
+    for (const [n, item] of p.items.entries()) {
+      P.paso(`Producto ${n + 1} de ${p.items.length}: ${item.producto} — ${cant(item.cantidad, item.medida)} · ${pesos(item.total)}`);
       await page.click('#btnNuevaFila');
       await esperar(900);
       const filas = await page.$$('#tEditarFactura tbody tr');
@@ -307,6 +324,7 @@ async function registrarEnPOS(p, estado = {}) {
       await valor.click({ clickCount: 3 }); await valor.type(String(item.total), { delay: 30 });
       await esperar(300);
     }
+    P.paso('Revisando que todo quedó bien escrito');
     const leido = await page.evaluate(() => ({
       proveedor: document.querySelector('#txtProveedor')?.value, factura: document.querySelector('#idFactura')?.value,
       fecha: document.querySelector('#fecha')?.value, medio: (s => s?.options[s.selectedIndex]?.text.trim())(document.querySelector('#medioPago')),
@@ -324,6 +342,7 @@ async function registrarEnPOS(p, estado = {}) {
     const alDialogo = async d => { avisos.push(d.message()); await d.accept().catch(() => {}); };
     page.on('dialog', alDialogo);
     estado.clic = true; // desde aquí la compra pudo haber quedado guardada
+    P.paso(`Guardando la factura (total ${pesos(p.items.reduce((a, i) => a + i.total, 0))})`);
     await page.click('#btnGrabarFactura');
     await esperar(1500);
     // Si VectorPOS pide confirmar (ventana propia), se acepta: el dueño ya confirmó en Chu
@@ -341,6 +360,7 @@ async function registrarEnPOS(p, estado = {}) {
       return e ? e.innerText.trim().slice(0, 200) : null;
     });
     // 5. Comprobar en la lista de facturas
+    P.paso('Comprobando en la lista de facturas');
     await page.goto(`${base}/index.php?r=compras/facturas`, { waitUntil: 'networkidle2', timeout: 30000 });
     await esperar(600);
     const fila = await page.evaluate((fact) => {
@@ -354,11 +374,11 @@ async function registrarEnPOS(p, estado = {}) {
   }
 }
 
-async function decidirCompra(id, p, decision) {
+async function decidirCompra(id, p, decision, { progreso = null, medio = null } = {}) {
   if (decision === 'no') { pendientes.delete(id); return '👌 Cancelado. No registré la compra.'; }
   if (decision === 'medio') {
-    p.medio = SIGUIENTE[p.medio];
-    return { tipo: 'confirmar', texto: resumen(p), acciones: acciones(id, p) };
+    p.medio = MEDIOS[medio] ? medio : SIGUIENTE[p.medio];
+    return confirmacion(id, p);
   }
   if (decision !== 'si') return '🤔 No entendí la opción.';
   pendientes.delete(id);
@@ -366,8 +386,10 @@ async function decidirCompra(id, p, decision) {
   const total = p.items.reduce((a, i) => a + i.total, 0);
   const estado = {};
   try {
-    const r = await registrarEnPOS(p, estado);
+    const P = progreso || SIN_PASOS;
+    const r = await registrarEnPOS(p, estado, P);
     if (r.fila) {
+      P.paso(`Quedó registrada: factura ${r.fila[0]} — ${pesos(numeroCO(r.fila[2]))}`);
       await aprender(p.texto, p);
       return [`✅ *Compra registrada en VectorPOS*`, '', `Factura ${r.fila[0]} · ${r.fila[1]} · ${pesos(numeroCO(r.fila[2]))} · ${r.fila[4]} · ${r.fila[5]} ${r.fila[6] || ''}`,
         `${p.items.length} producto${p.items.length > 1 ? 's' : ''} sumado${p.items.length > 1 ? 's' : ''} al inventario.`,
@@ -377,6 +399,7 @@ async function decidirCompra(id, p, decision) {
     return `❌ No encontré la factura ${p.factura} en VectorPOS después de guardarla${r.error || r.avisos.length ? `: ${r.error || r.avisos.join(' · ')}` : '.'}\n_Revisa VectorPOS → Compras antes de repetirla, para no duplicarla (total ${pesos(total)})._`;
   } catch (e) {
     console.error('📦 Error registrando compra:', e.message);
+    progreso?.error(e.message);
     if (estado.clic) return `⚠️ Toqué «Registrar compra» pero luego falló: ${e.message}.\n_Revisa VectorPOS → Compras (factura ${p.factura}, total ${pesos(total)}) antes de repetirla, para no duplicarla._`;
     return `❌ No registré la compra: ${e.message}.\n_No se guardó nada (el error fue antes de tocar «Registrar compra»)._`;
   }

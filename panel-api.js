@@ -10,6 +10,9 @@
  *   GET /api/panel/informe/:op     → el mismo informe que da Telegram (texto + gráficas)
  *   POST /api/panel/chat {texto}   → hablarle a Chu por escrito (igual que en Telegram)
  *   POST /api/panel/voz (audio)    → nota de voz: Chu la escucha y responde
+ *   POST /api/panel/accion         → confirmar / cancelar un registro (enVivo: devuelve un trabajo)
+ *   GET /api/panel/trabajo/:id     → pasos del registro mientras Chu lo hace en VectorPOS
+ *   GET /api/panel/alertas         → «¿cómo voy?»: metas, lo que se acaba, lo más vendido
  *   GET /api/panel/salud           → estado del bot, del servidor, la base y los servicios
  *   GET /instalar/salud.sh         → monitor del servidor (se instala con curl … | sudo bash)
  *
@@ -97,8 +100,42 @@ function aPartes(r) {
     }
     if (r.texto) out.textos.push(r.texto);
   } else if (r.texto) out.textos.push(r.texto);
+  if (typeof r === 'object' && r.voz) out.voz = r.voz;
   return out;
 }
+
+// ── Registros en vivo: Chu guarda en VectorPOS por detrás y la página va viendo los pasos ──
+function iniciarRegistro(id, opciones = {}) {
+  const asistente = require('./asistente');
+  const registros = require('./registros');
+  const p = registros._pendientes.get(id);
+  const titulo = p?.tipo === 'compra' ? 'Registrando la compra en VectorPOS'
+    : p ? `Registrando ${p.items.length > 1 ? 'los gastos' : 'el gasto'} en VectorPOS` : 'Registrando en VectorPOS';
+  const t = asistente.crearTrabajo(titulo);
+  registros.decidir(id, 'si', { esAdmin: true, progreso: t, ...opciones })
+    .then(r => t.terminar(r))
+    .catch(e => {
+      console.error('🌐 Panel registro:', e.message);
+      t.error(e.message);
+      t.terminar('❌ No pude terminar el registro. Revisa VectorPOS antes de repetirlo, para no duplicarlo.');
+    });
+  return t;
+}
+
+function vistaTrabajo(t) {
+  const { paraVoz } = require('./asistente');
+  const out = { id: t.id, titulo: t.titulo, listo: t.listo, ok: t.ok, version: t.version,
+    segundos: Math.round(((t.fin || Date.now()) - t.creado) / 1000),
+    pasos: t.pasos.map(p => ({ texto: p.texto, estado: p.estado, detalle: p.detalle || null })) };
+  if (t.listo) {
+    const r = t.resultado;
+    const partes = aPartes(r);
+    out.resultado = { ...partes, acciones: r?.acciones || [], voz: partes.voz || paraVoz(partes.textos.join('\n'), 300) };
+  }
+  return out;
+}
+
+const ID_PENDIENTE = /^[a-f0-9]{6,20}$/;
 
 const _enCurso = new Map(); // dos pedidos del mismo informe a la vez comparten la consulta
 const _informes = new Map(); // op → { ts, datos } (10 min)
@@ -227,7 +264,26 @@ function montar(app, { agente, estadisticas, graficas }) {
   // ── Hablarle a Chu desde la página (texto o voz) ──
   const express = require('express');
   let _ocupado = 0;
-  async function responder(req, res, texto, oido) {
+  async function responder(req, res, texto, oido, pendiente) {
+    // Hay un registro esperando confirmación y lo que dijo es «sí, regístralo», «cancela» o «fue por transferencia»
+    if (pendiente && ID_PENDIENTE.test(pendiente)) {
+      const d = require('./asistente').decisionHablada(texto);
+      if (d && require('./registros')._pendientes.has(pendiente)) {
+        console.log(`🌐 Panel: decisión hablada «${texto.slice(0, 60)}» → ${d.decision}${d.medio ? ' ' + d.medio : ''} (${pendiente})`);
+        res.set('Cache-Control', 'no-store');
+        try {
+          if (d.decision === 'si') {
+            const t = iniciarRegistro(pendiente);
+            return res.json({ oido, cerrar: pendiente, trabajo: vistaTrabajo(t), voz: 'Listo, lo estoy registrando en VectorPOS.' });
+          }
+          const r = await require('./registros').decidir(pendiente, d.decision, { esAdmin: true, medio: d.medio });
+          return res.json({ oido, cerrar: pendiente, ...aPartes(r), acciones: r?.acciones || [] });
+        } catch (e) {
+          console.error('🌐 Panel decisión hablada:', e.message);
+          return res.status(503).json({ error: 'No pude hacer eso ahora. Usa los botones del resumen.' });
+        }
+      }
+    }
     if (_ocupado >= 2) return res.status(429).json({ error: 'Chu está atendiendo otra consulta. Intenta en unos segundos.' });
     _ocupado++;
     try {
@@ -244,7 +300,7 @@ function montar(app, { agente, estadisticas, graficas }) {
   app.post('/api/panel/chat', soloAdmin, express.json({ limit: '20kb' }), async (req, res) => {
     const texto = String(req.body?.texto || '').trim().slice(0, 2000);
     if (!texto) return res.status(400).json({ error: 'Escribe algo.' });
-    responder(req, res, texto, null);
+    responder(req, res, texto, null, String(req.body?.pendiente || '').slice(0, 20));
   });
 
   app.post('/api/panel/voz', soloAdmin,
@@ -259,7 +315,7 @@ function montar(app, { agente, estadisticas, graficas }) {
       try { texto = await voz.transcribir(req.body, nombre); }
       catch (e) { console.error('🌐 Panel voz:', e.message); return res.status(502).json({ error: 'No pude escuchar el audio. Intenta de nuevo.' }); }
       if (!texto) return res.status(422).json({ error: 'No escuché nada. ¿Lo repites?' });
-      responder(req, res, texto, texto);
+      responder(req, res, texto, texto, String(req.query.pendiente || '').slice(0, 20));
     });
 
   // Botones de confirmar / cancelar lo que Chu va a registrar en VectorPOS
@@ -267,6 +323,10 @@ function montar(app, { agente, estadisticas, graficas }) {
     const id = String(req.body?.id || '').slice(0, 20), decision = String(req.body?.decision || '').slice(0, 10);
     if (!/^[a-f0-9]{6,20}$/.test(id)) return res.status(400).json({ error: 'Acción no válida.' });
     console.log(`🌐 Panel acción (${req.usuarioPanel?.nombre || 'admin'}): ${decision} ${id}`);
+    if (decision === 'si' && req.body?.enVivo === true) {
+      res.set('Cache-Control', 'no-store');
+      return res.json({ trabajo: vistaTrabajo(iniciarRegistro(id)) });
+    }
     try {
       const r = await require('./registros').decidir(id, decision, { esAdmin: true });
       res.set('Cache-Control', 'no-store');
@@ -274,6 +334,25 @@ function montar(app, { agente, estadisticas, graficas }) {
     } catch (e) {
       console.error('🌐 Panel acción:', e.message);
       res.status(503).json({ error: 'No pude terminar el registro. Revisa VectorPOS → Gastos antes de repetirlo.' });
+    }
+  });
+
+  // Pasos de un registro en curso (la página pregunta cada segundo)
+  app.get('/api/panel/trabajo/:id', soloAdmin, (req, res) => {
+    const t = require('./asistente').verTrabajo(req.params.id);
+    if (!t) return res.status(404).json({ error: 'Ese registro ya no está en memoria. Revisa VectorPOS para ver si quedó.' });
+    res.set('Cache-Control', 'no-store');
+    res.json(vistaTrabajo(t));
+  });
+
+  // «¿Cómo voy?»: metas del día y del mes, lo que se acaba y lo que más se vende
+  app.get('/api/panel/alertas', soloAdmin, async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json(await require('./asistente').briefing());
+    } catch (e) {
+      console.error('🌐 Panel alertas:', e.message);
+      res.status(503).json({ error: 'No pude armar las alertas ahora. Intenta en un minuto.' });
     }
   });
 

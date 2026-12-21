@@ -247,7 +247,18 @@ async function prepararGasto(texto, { esAdmin = true } = {}) {
   const p = { tipo: 'gasto', items: r.items, creado: Date.now(), texto };
   pendientes.set(id, p);
   console.log(`🧾 Gasto preparado ${id}: ${r.items.map(i => `${i.detalle} ${pesos(i.valor)} [${i.concepto}]`).join(' · ')}`);
-  return { tipo: 'confirmar', texto: resumen(p), acciones: acciones(id, p) };
+  return confirmacion(id, p);
+}
+
+/** Resumen con botones, y lo que Chu dice en voz alta. */
+function confirmacion(id, p) {
+  const { pesosHablados } = require('./asistente');
+  const total = p.items.reduce((a, i) => a + i.valor, 0);
+  const medio = p.items.every(i => i.medio === 'Efectivo') ? 'en efectivo' : 'por transferencia';
+  const voz = p.items.length === 1
+    ? `Voy a registrar el gasto ${p.items[0].detalle}, por ${pesosHablados(p.items[0].valor)}, ${medio}, en ${p.items[0].concepto.toLowerCase()}. ¿Lo registro?`
+    : `Voy a registrar ${p.items.length} gastos por ${pesosHablados(total)} en total, ${medio}. ¿Los registro?`;
+  return { tipo: 'confirmar', texto: resumen(p), acciones: acciones(id, p), voz };
 }
 
 // ─────────────────────────────────────────────
@@ -276,8 +287,12 @@ async function elegirProveedor(page, nombre) {
   return (await probar(nombre)) || (normal(nombre) !== normal(PROVEEDOR_GENERICO) ? await probar(PROVEEDOR_GENERICO) : null);
 }
 
-async function guardarUno(page, item) {
+const SIN_PASOS = { paso() {}, error() {} };
+
+async function guardarUno(page, item, P = SIN_PASOS) {
+  P.paso('Abriendo un gasto nuevo en VectorPOS');
   await abrirFormularioGasto(page);
+  P.paso(`Concepto: ${item.concepto}`);
   // 1. Concepto
   const ok = await page.evaluate((id) => {
     const b = document.querySelector(`.opConcepto[data-id="${id}"]`);
@@ -288,11 +303,14 @@ async function guardarUno(page, item) {
   if (!ok) throw new Error(`el concepto «${item.concepto}» ya no existe en VectorPOS`);
   await esperar(500);
   // 2. A quién se le pagó (tiene que salir de la lista de VectorPOS)
+  P.paso(`Buscando a «${item.proveedor}» en los terceros`);
   const proveedor = await elegirProveedor(page, item.proveedor);
   if (!proveedor) throw new Error(`no encontré a «${item.proveedor}» ni a «${PROVEEDOR_GENERICO}» en los terceros de VectorPOS`);
   const detalle = normal(proveedor) === normal(item.proveedor) || normal(item.proveedor) === normal(PROVEEDOR_GENERICO)
     ? item.detalle : `${item.detalle} (pagado a ${item.proveedor})`.slice(0, 150);
+  if (normal(proveedor) !== normal(item.proveedor)) P.paso(`Pagado a: ${proveedor} (no encontré «${item.proveedor}»)`);
   // 3. Fecha, detalle, valor, medio
+  P.paso(`Escribiendo: ${detalle} · ${pesos(item.valor)} · ${item.medio === 'Efectivo' ? 'efectivo' : 'transferencia'} · ${item.fecha}`);
   await page.$eval('#fecha', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, item.fecha);
   await page.click('#detalle', { clickCount: 3 }); await page.keyboard.press('Backspace');
   await page.type('#detalle', detalle, { delay: 15 });
@@ -311,6 +329,7 @@ async function guardarUno(page, item) {
   const avisos = [];
   const alDialogo = async d => { avisos.push(d.message()); await d.accept().catch(() => {}); };
   page.on('dialog', alDialogo);
+  P.paso('Guardando el gasto');
   await page.click('#btnGrabarGasto');
   await esperar(2500);
   // Si VectorPOS pide confirmar (ventana propia), se acepta: el dueño ya confirmó en Chu
@@ -337,22 +356,29 @@ async function comprobar(page, item, detalle) {
   return filas.find(f => f.valor === item.valor && normal(f.detalle).startsWith(n.slice(0, 20)) && (f.fecha || '').startsWith(item.fecha)) || null;
 }
 
-async function registrar(p) {
+async function registrar(p, P = SIN_PASOS) {
+  P.paso('Entrando a VectorPOS');
   const { browser, page } = await monitor().crearSesionPOS();
   const hechos = [], fallos = [];
   try {
-    for (const item of p.items) {
+    for (const [n, item] of p.items.entries()) {
+      if (p.items.length > 1) P.paso(`Gasto ${n + 1} de ${p.items.length}: ${item.detalle}`);
       try {
-        const r = await guardarUno(page, item);
+        const r = await guardarUno(page, item, P);
+        P.paso('Comprobando que quedó en la lista de gastos');
         const fila = await comprobar(page, item, r.detalle);
         if (fila) {
           hechos.push({ item, fila });
+          P.paso(`Quedó registrado: ${fila.detalle} — ${pesos(fila.valor)}`);
           await aprender(p.texto, item);
         } else {
-          fallos.push({ item, motivo: r.error || r.avisos.join(' · ') || 'no lo encontré en la lista después de guardarlo', revisar: true });
+          const motivo = r.error || r.avisos.join(' · ') || 'no lo encontré en la lista después de guardarlo';
+          P.error(motivo);
+          fallos.push({ item, motivo, revisar: true });
         }
       } catch (e) {
         console.error('🧾 Error registrando gasto:', e.message);
+        P.error(e.message);
         fallos.push({ item, motivo: e.message });
       }
     }
@@ -363,26 +389,30 @@ async function registrar(p) {
 }
 
 /** El dueño tocó un botón: «si» guarda, «no» cancela, «medio» cambia efectivo ↔ transferencia. */
-async function decidir(id, decision, { esAdmin = true } = {}) {
+/**
+ * El dueño tocó un botón (o lo dijo): «si» guarda, «no» cancela, «medio» cambia efectivo ↔ transferencia
+ * (o pone el `medio` que diga). `progreso` (opcional) recibe cada paso: { paso(texto), error(texto) }.
+ */
+async function decidir(id, decision, { esAdmin = true, progreso = null, medio = null } = {}) {
   if (!esAdmin) return '⛔ Solo el administrador puede registrar gastos.';
   const p = pendientes.get(id);
   if (!p) return '⌛ Ese registro ya se hizo, se canceló o venció (duran 30 min). Si falta, dímelo de nuevo.';
-  if (p.tipo === 'compra') return require('./compras').decidirCompra(id, p, decision);
+  if (p.tipo === 'compra') return require('./compras').decidirCompra(id, p, decision, { progreso, medio });
   if (decision === 'no') { pendientes.delete(id); return '👌 Cancelado. No registré nada.'; }
   if (decision === 'medio') {
-    const nuevo = p.items.every(i => i.medio === 'Efectivo') ? 'Tarjeta' : 'Efectivo';
+    const nuevo = medio === 'Efectivo' || medio === 'Tarjeta' ? medio : p.items.every(i => i.medio === 'Efectivo') ? 'Tarjeta' : 'Efectivo';
     p.items.forEach(i => { i.medio = nuevo; });
-    return { tipo: 'confirmar', texto: resumen(p), acciones: acciones(id, p) };
+    return confirmacion(id, p);
   }
   if (decision !== 'si') return '🤔 No entendí la opción.';
   pendientes.delete(id); // una sola vez, aunque toquen dos veces el botón
   console.log(`🧾 Registrando ${p.items.length} gasto(s) confirmado(s) ${id}…`);
-  const { hechos, fallos } = await registrar(p);
+  const { hechos, fallos } = await registrar(p, progreso || SIN_PASOS);
   const l = [];
   if (hechos.length) {
     l.push(`✅ *Registrado en VectorPOS* (${hechos.length} de ${p.items.length}):`);
     for (const h of hechos) l.push(`• ${h.fila.detalle} — ${pesos(h.fila.valor)} · ${h.fila.concepto} · ${h.fila.medio} · ${h.fila.fecha} ${h.fila.hora || ''}`);
-    l.push('', '🧠 _Aprendido: la próxima vez lo pongo igual._');
+    l.push('', '🧠 _Aprendido. La próxima vez lo pongo igual._');
   }
   if (fallos.length) {
     if (l.length) l.push('');

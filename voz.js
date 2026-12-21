@@ -8,6 +8,8 @@ const MAX_SEGUNDOS = 180;
 const MAX_BYTES = 20 * 1024 * 1024; // límite de descarga de bots de Telegram
 
 const disponible = () => !!groq;
+// Frases típicas de la tienda: así Whisper escribe «¿Cómo voy?» y no «Como soy».
+const PISTA = 'Chu, perfumería Salma. ¿Cómo voy? ¿Cómo vamos hoy? Registra un gasto. Registra una compra. Sí, regístralo. Gramos de esencia, envase Singler, alcohol, fijador, VectorPOS, meta del mes. ';
 
 async function descargar(bot, fileId) {
   const stream = bot.getFileStream(fileId);
@@ -28,7 +30,7 @@ async function transcribir(buffer, nombre = 'voz.ogg', reintento = false) {
       file: await Groq.toFile(buffer, nombre),
       model: MODELO_VOZ,
       language: 'es',
-      prompt: vocab.slice(0, 800), // ayuda a escribir bien nombres de productos y personas
+      prompt: (PISTA + vocab).slice(0, 800), // ayuda a escribir bien nombres de productos y personas
       temperature: 0,
     });
     require('./salud').marcar('voz', true, MODELO_VOZ);

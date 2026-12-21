@@ -449,6 +449,9 @@ async function procesarMensaje(texto, esAdmin = true) {
 
   const tLow = t.toLowerCase().trim();
 
+  // ── «¿Cómo voy?»: metas del día y del mes, lo que se acaba y lo que más se vende ──
+  if (require('./asistente').pideBriefing(t)) return await require('./asistente').respuestaBriefing();
+
   // ── Registrar gastos («se pagó el arriendo, 1 millón») — muestra resumen y pide confirmar ──
   if (require('./compras').pareceCompra(t)) return await require('./compras').prepararCompra(t, { esAdmin });
   if (registros.pareceGasto(t)) return await registros.prepararGasto(t, { esAdmin });

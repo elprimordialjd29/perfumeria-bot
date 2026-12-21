@@ -141,3 +141,23 @@
 - **Avisos por Telegram** solo de problemas reales (una vez, y otra cuando se resuelve): Chu se cayó, servidor o base de datos sin responder, servidor sin reportar, disco ≥ 90 %, RAM del servidor ≥ 92 %, memoria de Chu ≥ 90 %, página de clientes caída.
 - **Monitor del servidor** (`panel/servidor/salud.sh`): se instala una sola vez con `curl -fsSL https://<Chu>/instalar/salud.sh | sudo bash`. Solo lee (no toca otras apps); guarda una medición por minuto en `salud_muestras` (se borran a los 15 días).
 - `GET /api/panel/salud` (administrador) y `GET /instalar/salud.sh` (script sin claves).
+
+## Chu, asistente tipo Jarvis 🤖 (21 dic 2026, noche)
+- **Registro en vivo**: al confirmar un gasto o una compra, la página muestra un cuadro con cada
+  paso que Chu hace en VectorPOS (entrar, concepto, proveedor, productos, guardar, comprobar), con
+  ✓ / ✕ y segundos. En Telegram el mensaje «⏳ Registrando…» se va editando con los mismos pasos.
+  (`asistente.js` → trabajos; `GET /api/panel/trabajo/:id`; `POST /api/panel/accion` con `enVivo`).
+- **Chu habla**: la página lee en voz alta las respuestas con la voz en español del equipo
+  (pesos dichos como «25 mil pesos», fechas como «21 de diciembre»). Botón 🔊 para apagarlo.
+- **Micrófono que se cierra solo** cuando dejas de hablar, y botón **Conversar** (manos libres):
+  después de responder, Chu vuelve a escuchar; se pausa si no hablas en 8 s dos veces.
+- **Confirmar hablando**: con un resumen en pantalla se puede decir «sí, regístralo», «cancela» o
+  «fue por transferencia / en efectivo / a crédito». Un «sí» suelto no basta: tiene que decir
+  registrar, confirmar o guardar (el reconocimiento de voz a veces «oye» palabras en el silencio).
+- **«¿Cómo voy?»** (también «cómo vamos», «alertas», «resumen del día»): cuánto falta para la meta
+  del día y del mes, cuánto se necesita por día, qué se está acabando (🔥 si además se vende mucho)
+  y lo más vendido del mes. En Telegram, en la página (tarjeta **Chu te avisa** arriba en
+  Reportes → Resumen, con botón 🔊 Escúchalo) y como saludo al abrir el chat.
+  Inventario cada 45 min y ventas por producto cada hora, guardados en la base (`asistente_alertas`).
+- Whisper recibe frases típicas de la tienda («¿Cómo voy?», «Sí, regístralo», Singler, gramos…)
+  para no escribir «Como soy».
