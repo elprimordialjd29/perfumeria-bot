@@ -1,7 +1,13 @@
 # Cambios — diciembre 2026
 
-## Chu más inteligente
-- **Claude Opus 5.5** responde todo (antes Haiku 4.5 para conversar y Sonnet 4.6 para análisis).
+## IA gratis por defecto
+- Sin `ANTHROPIC_API_KEY` (o con `IA_PROVEEDOR=groq`) Chu usa **solo Groq gratis**: conversar,
+  aprender, analizar y audios. Si un modelo llega a su límite gratis pasa al siguiente
+  (`llama-3.3-70b-versatile` → `llama-4-scout` → `llama-3.1-8b-instant`, cambiable con `GROQ_MODELOS`).
+  Si se agotan todos, avisa y el menú y los comandos / siguen funcionando.
+
+## Opcional (de pago): Claude
+- Con `ANTHROPIC_API_KEY`, **Claude Opus 5.5** responde todo y Groq queda de respaldo.
   Piensa poco para conversar (`effort: low`) y a fondo para análisis (`effort: high`).
   Si algún día quieres otro modelo: variable `CLAUDE_MODEL` en Railway.
 - Si Claude rechaza algo por sus filtros, la API lo reintenta sola en otro modelo; si Claude
@@ -46,4 +52,5 @@
 | `GROQ_API_KEY` | notas de voz y respaldo | sí, para voz |
 | `DATABASE_URL` | histórico, panel y "cómo va el negocio" | recomendada |
 | `PGSSL` | `true` si la base está en tu servidor | con `DATABASE_URL` |
-| `CLAUDE_MODEL` | cambiar el modelo de Claude | no |
+| `IA_PROVEEDOR` | `groq` = solo gratis aunque haya clave de Claude | no |
+| `CLAUDE_MODEL` | cambiar el modelo de Claude (de pago) | no |

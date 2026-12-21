@@ -614,12 +614,11 @@ async function procesarMensaje(texto, esAdmin = true) {
   const contextoFechas = `\n\nCONTEXTO ACTUAL: Hoy es ${r.hoy} (${new Date().toLocaleDateString('es-CO',{weekday:'long'})}). Ayer fue ${r.ayer}. Antier fue ${r.antier}. Esta semana va del lunes ${r.lunes} al ${r.hoy}.`;
   const restriccion = esAdmin ? '' : '\n\nNOTA: Este usuario NO es el administrador. NO uses etiquetas de administración: [AGREGAR_USUARIO], [VER_USUARIOS], [QUITAR_USUARIO], [REQUERIMIENTO], [VER_REQS], [EXPORTAR_EXCEL].';
   const conocimiento = await memoria.paraPrompt().catch(() => '');
-  const systemFull = SYSTEM_PROMPT + (conocimiento ? '\n\n' + conocimiento : '') + contextoFechas + restriccion;
 
-  // ── Claude (modelo en ia.js) ──
+  // ── IA (Groq gratis, o Claude si hay ANTHROPIC_API_KEY; ver ia.js) ──
   try {
     const raw = await ia.preguntar({
-      // La parte fija va primero y en caché: más rápido y más barato
+      // La parte fija va primero (con Claude queda en caché)
       system: [
         { type: 'text', text: SYSTEM_PROMPT + (conocimiento ? '\n\n' + conocimiento : ''), cache_control: { type: 'ephemeral' } },
         { type: 'text', text: (contextoFechas + restriccion).trim() },
@@ -631,29 +630,10 @@ async function procesarMensaje(texto, esAdmin = true) {
     historial.push({ role: 'assistant', content: raw });
     return await ejecutarAccion(await guardarAprendizajes(raw, esAdmin));
   } catch (e) {
-    if (e?.status === 429) return '⏳ Demasiadas consultas. Espera unos segundos.';
-    console.error('⚠️ Claude falló:', e?.message, '— intentando Groq...');
-  }
-
-  // ── Fallback: Groq si Claude falla ──
-  if (groq) {
-    try {
-      const gr = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        max_tokens: 500,
-        messages: [
-          { role: 'system', content: systemFull },
-          ...historial,
-        ],
-      });
-      const raw = gr.choices[0]?.message?.content?.trim() || '';
-      if (raw) {
-        historial.push({ role: 'assistant', content: raw });
-        return await ejecutarAccion(await guardarAprendizajes(raw, esAdmin));
-      }
-    } catch (eg) {
-      console.error('⚠️ Groq también falló:', eg?.message);
-    }
+    historial.pop(); // no dejar la pregunta sin respuesta en el historial
+    console.error('⚠️ IA sin respuesta:', e?.message);
+    if (e instanceof ia.SinIA) return '⚙️ Me falta la clave de IA (*GROQ_API_KEY* en Railway, es gratis en console.groq.com).\n\nMientras tanto funcionan el *menú* y los comandos con /.';
+    if (e?.message === 'LIMITE_GRATIS') return '⏳ Llegué al límite gratis de la IA por ahora. Intenta en unos minutos.\n\nLos comandos del *menú* y los / siguen funcionando normal.';
   }
 
   // ── Último recurso: respuesta directa sin API ──
@@ -1731,24 +1711,12 @@ async function checklistContenidoHoyConMenu() {
 }
 
 async function llamarIA(prompt, maxTokens = 2500) {
-  // Intenta Claude primero, cae a Groq si falla
-  try {
-    return await ia.preguntar({
-      messages: [{ role: 'user', content: prompt }],
-      esfuerzo: 'medium',
-      maxTokens: maxTokens + 8000, // el modelo piensa antes de escribir
-    });
-  } catch(e) {
-    if (groq) {
-      const gr = await groq.chat.completions.create({
-        model: 'llama-3.3-70b-versatile',
-        max_tokens: maxTokens,
-        messages: [{ role: 'user', content: prompt }],
-      });
-      return gr.choices[0]?.message?.content?.trim() || '';
-    }
-    throw e;
-  }
+  // Groq gratis (o Claude si hay ANTHROPIC_API_KEY); ia.js cambia de modelo si uno llega a su límite
+  return await ia.preguntar({
+    messages: [{ role: 'user', content: prompt }],
+    esfuerzo: 'medium',
+    maxTokens: maxTokens + 8000, // con Claude: el modelo piensa antes de escribir
+  });
 }
 
 async function planContenidoIA() {
