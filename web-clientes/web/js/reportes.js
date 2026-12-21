@@ -1,162 +1,226 @@
-// Pestaña «Reportes» (solo administrador): los mismos informes que da Chu en Telegram,
-// leídos del bot en Railway con la misma sesión de esta página.
-import { token } from './api.js';
-import { urlBot } from './config.js';
+// Pestaña «Reportes» (solo administrador): cifras, gráficas e informes de Chu (VectorPOS).
+// Rápida: muestra al instante lo último que se vio (guardado en este equipo y en el bot)
+// y actualiza por detrás. Las gráficas se dibujan aquí mismo, en modo oscuro.
+import { pedirBot, informeBonito, haceCuanto } from './chu-api.js';
+import { ventasPorDia, acumulado, barrasHorizontales, horasPico, diasSemana, pesos } from './graficas.js';
+import { montarChu } from './chu.js';
 
-const GRUPOS = [
-  ['Ventas', [['1', 'Hoy'], ['2', 'Mes'], ['4', 'Últimos 7 días'], ['3', 'Mes anterior'], ['6', 'Reporte general'],
-    ['8', 'Ranking cajeros'], ['7', 'Quién trabajó hoy'], ['9', 'Por hora'], ['10', 'Medios de pago hoy'], ['14', 'Más vendidos']]],
-  ['Caja', [['11', 'Caja de hoy'], ['12', 'Caja 7 días'], ['13', 'Caja del mes']]],
-  ['Inventario', [['21', 'Qué comprar (restock)'], ['25', 'Faltantes'], ['26', 'Balance crítico'], ['15', 'Ventas vs inventario'],
-    ['16', 'Inventario completo'], ['17', 'Esencias'], ['28', 'Esencias M'], ['29', 'Esencias F'], ['30', 'Esencias U'],
-    ['18', 'Envases'], ['19', 'Originales']]],
-  ['Gastos y redes', [['22', 'Gastos del mes'], ['23', 'Checklist redes hoy'], ['24', 'Plan redes semana']]],
+const SECCIONES = [
+  ['resumen', 'Resumen'],
+  ['ventas', 'Ventas'],
+  ['inventario', 'Inventario'],
+  ['caja', 'Caja y gastos'],
 ];
-const GRAFICAS = [['tablero', 'Tablero del mes'], ['ventas', 'Ventas por día'], ['comparativo', 'Este mes vs anterior'],
-  ['cajeros', 'Cajeros'], ['pagos', 'Medios de pago'], ['horas', 'Horas pico'], ['semana', 'Días de la semana']];
+const INFORMES = {
+  ventas: [
+    ['1', 'Ventas de hoy', 'Total, productos vendidos y meta del día'],
+    ['2', 'Ventas del mes', 'Avance de la meta y ranking de cajeros'],
+    ['4', 'Últimos 7 días', 'Total, tickets, medios de pago y productos'],
+    ['3', 'Mes anterior', 'Cierre completo del mes pasado'],
+    ['6', 'Reporte general', 'Ayer, el mes y el inventario en un solo informe'],
+    ['14', 'Más vendidos', 'Productos del mes por categoría'],
+    ['8', 'Ranking de cajeros', 'Quién vendió más este mes'],
+    ['7', 'Quién trabajó hoy', 'Cajeros con ventas hoy'],
+    ['9', 'Ventas por hora', 'Horas fuertes y flojas'],
+    ['10', 'Medios de pago hoy', 'Efectivo, Bancolombia, Nequi'],
+  ],
+  inventario: [
+    ['21', 'Qué comprar', 'Restock con cantidades y costo'],
+    ['25', 'Faltantes', 'Lo que está agotado o por agotarse'],
+    ['26', 'Balance crítico', 'Productos en nivel crítico'],
+    ['15', 'Ventas vs inventario', 'Cuánto dura cada producto'],
+    ['16', 'Inventario completo', 'Todo el stock con su valor'],
+    ['17', 'Esencias', 'Todas las esencias'],
+    ['28', 'Esencias masculinas', ''],
+    ['29', 'Esencias femeninas', ''],
+    ['30', 'Esencias unisex', ''],
+    ['18', 'Envases', 'Frascos, tapas y atomizadores'],
+    ['19', 'Originales', 'Perfumes originales'],
+  ],
+  caja: [
+    ['11', 'Caja de hoy', 'Cuadre y medios de pago'],
+    ['12', 'Caja 7 días', 'Cierres de la semana'],
+    ['13', 'Caja del mes', 'Cierres del mes'],
+    ['22', 'Gastos del mes', 'Gastos registrados en VectorPOS'],
+    ['23', 'Redes: checklist de hoy', 'Publicaciones del día'],
+    ['24', 'Redes: plan de la semana', ''],
+  ],
+};
+const CLAVE_CACHE = 'chu_metricas_v1';
 
-const pesos = (n) => '$' + Math.round(n || 0).toLocaleString('es-CO');
-
-async function pedirBot(ruta) {
-  let res;
-  try {
-    res = await fetch(urlBot() + ruta, { headers: { Authorization: `Bearer ${token()}` } });
-  } catch {
-    throw new Error('No hay conexión con Chu. Revisa tu internet e intenta de nuevo.');
-  }
-  if (res.status === 401) window.dispatchEvent(new Event('sesion-vencida'));
-  if (!res.ok) {
-    const d = await res.json().catch(() => ({}));
-    throw new Error(d.error ?? `Chu respondió con un error (${res.status})`);
-  }
-  return res;
+function leerGuardado() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_CACHE) || 'null'); } catch { return null; }
 }
-
-/** Pinta el texto de Telegram (*negrita*, _cursiva_) como nodos de texto: nunca como HTML. */
-function textoTelegram(h, texto) {
-  const bloque = h('div', { class: 'informe-texto' });
-  for (const linea of texto.split('\n')) {
-    if (/Asistente de Chu/.test(linea)) continue;
-    if (/^[─━—-]{6,}\s*$/.test(linea.trim())) { bloque.append(h('hr')); continue; }
-    if (!linea.trim()) { bloque.append(h('div', { class: 'hueco' })); continue; }
-    const p = h('p');
-    const re = /\*([^*\n]+)\*|_([^_\n]+)_/g;
-    let i = 0, m;
-    while ((m = re.exec(linea))) {
-      if (m.index > i) p.append(linea.slice(i, m.index));
-      p.append(m[1] != null ? h('strong', {}, m[1]) : h('em', {}, m[2]));
-      i = re.lastIndex;
-    }
-    if (i < linea.length) p.append(linea.slice(i));
-    bloque.append(p);
-  }
-  return bloque;
-}
-
-function imagenPng(h, base64, alt) {
-  return h('img', { class: 'grafica-img', src: `data:image/png;base64,${base64}`, alt, loading: 'lazy' });
+function guardar(m) {
+  try { localStorage.setItem(CLAVE_CACHE, JSON.stringify({ ...m, guardadoEn: Date.now() })); } catch { /* sin almacenamiento */ }
 }
 
 export async function vistaReportes(h, avisar) {
-  const kpis = h('div', { class: 'kpis', 'aria-busy': 'true' }, h('p', { class: 'nada' }, 'Cargando cifras del mes… (la primera vez tarda hasta un minuto)'));
-  const graficas = h('div', { class: 'graficas' });
+  let seccion = 'resumen';
+  try { seccion = localStorage.getItem('chu_seccion') || 'resumen'; } catch { /* nada */ }
+  if (!SECCIONES.some(([k]) => k === seccion)) seccion = 'resumen';
+
+  const estado = h('p', { class: 'estado-datos', role: 'status' }, 'Cargando…');
+  const botonActualizar = h('button', { type: 'button', class: 'secundario chico', onclick: () => cargar(true) }, 'Actualizar');
+  const kpis = h('div', { class: 'kpis' });
+  const graficasResumen = h('div', { class: 'graficas' });
+  const graficasVentas = h('div', { class: 'graficas' });
+  const paneles = {};
+  const pestanas = h('div', { class: 'segmentos', role: 'tablist', 'aria-label': 'Secciones de reportes' });
+
   const dialogo = h('dialog', { class: 'dialogo-informe', 'aria-labelledby': 'titulo-informe' });
   dialogo.addEventListener('close', () => dialogo.replaceChildren());
 
-  async function cargarCifras(fresco = false) {
-    kpis.setAttribute('aria-busy', 'true');
+  // ── Secciones ──
+  for (const [clave, nombre] of SECCIONES) {
+    pestanas.append(h('button', { type: 'button', role: 'tab', id: `tab-${clave}`, 'aria-controls': `panel-${clave}`, class: 'segmento',
+      onclick: () => elegir(clave) }, nombre));
+    paneles[clave] = h('section', { role: 'tabpanel', id: `panel-${clave}`, 'aria-labelledby': `tab-${clave}`, class: 'panel-seccion' });
+  }
+  pestanas.addEventListener('keydown', (ev) => {
+    const i = SECCIONES.findIndex(([k]) => k === seccion);
+    const n = ev.key === 'ArrowRight' ? i + 1 : ev.key === 'ArrowLeft' ? i - 1 : null;
+    if (n == null) return;
+    const k = SECCIONES[(n + SECCIONES.length) % SECCIONES.length][0];
+    elegir(k); pestanas.querySelector(`#tab-${k}`)?.focus();
+  });
+  function elegir(clave) {
+    seccion = clave;
+    try { localStorage.setItem('chu_seccion', clave); } catch { /* nada */ }
+    for (const [k] of SECCIONES) {
+      const tab = pestanas.querySelector(`#tab-${k}`);
+      tab.setAttribute('aria-selected', String(k === clave));
+      tab.tabIndex = k === clave ? 0 : -1;
+      paneles[k].hidden = k !== clave;
+    }
+  }
+
+  const tarjetasInformes = (lista) => h('div', { class: 'tarjetas-informe' }, lista.map(([op, nombre, desc]) =>
+    h('button', { type: 'button', class: 'tarjeta-informe', onclick: () => abrirInforme(op, nombre) },
+      h('strong', {}, nombre), desc ? h('span', {}, desc) : null)));
+
+  const figura = (titulo, id) => h('figure', { class: 'grafica', 'data-g': id },
+    h('figcaption', { class: 'grafica-titulo' }, titulo), h('div', { class: 'grafica-lienzo' }, h('div', { class: 'esqueleto' })), h('p', { class: 'grafica-nota' }));
+
+  graficasResumen.append(
+    figura('Ventas por día · últimos 30 días', 'ventas'),
+    figura('Acumulado del mes vs mes anterior', 'comparativo'),
+    figura('Cajeros del mes', 'cajeros'),
+    figura('Medios de pago del mes', 'pagos'));
+  graficasVentas.append(
+    figura('Horas pico · promedio por día', 'horas'),
+    figura('Días de la semana · promedio', 'semana'));
+
+  paneles.resumen.append(kpis, graficasResumen);
+  paneles.ventas.append(graficasVentas, h('h2', { class: 'subtitulo' }, 'Informes de ventas'), tarjetasInformes(INFORMES.ventas));
+  paneles.inventario.append(h('p', { class: 'nota' }, 'El inventario se lee completo de VectorPOS y queda listo 10 minutos para todos los informes de esta sección.'), tarjetasInformes(INFORMES.inventario));
+  paneles.caja.append(tarjetasInformes(INFORMES.caja));
+
+  // ── Cifras y gráficas ──
+  function pintar(m) {
+    const necesario = Math.max(0, (m.metaMensual - m.totalMes) / Math.max(1, m.diasMes - m.diaActual + 1));
+    const pct = Math.min(100, m.pctMeta);
+    const ritmo = (m.diaActual / m.diasMes) * 100;
+    const tile = (titulo, valor, detalle, extra, clase = '') => h('div', { class: `kpi ${clase}` },
+      h('span', { class: 'kpi-titulo' }, titulo), h('strong', { class: 'kpi-valor' }, valor),
+      detalle ? h('span', { class: 'kpi-detalle' }, detalle) : null, extra);
+    const varTxt = `${m.variacionMismaFecha >= 0 ? '▲ +' : '▼ '}${m.variacionMismaFecha}%`;
+    kpis.replaceChildren(
+      tile(`Mes de ${m.nombreMesActual}`, pesos(m.totalMes), `${m.pctMeta}% de ${pesos(m.metaMensual)} · a hoy debería ir en ${Math.round(ritmo)}%`,
+        h('div', { class: 'barra-meta', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Avance de la meta' },
+          h('span', { style: `width:${pct}%` }), h('i', { style: `left:${Math.min(100, ritmo)}%`, title: 'Donde debería ir hoy' })), 'principal'),
+      tile('Hoy', pesos(m.totalHoy), m.ticketsHoy ? `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}` : 'Caja abierta · se cuenta en vivo'),
+      tile('Necesario por día', pesos(necesario), `${m.diasMes - m.diaActual + 1} días quedan, contando hoy`),
+      tile('Proyección al cierre', pesos(m.proyeccion), m.proyeccion >= m.metaMensual ? '✓ Alcanza la meta' : `Faltarían ${pesos(m.metaMensual - m.proyeccion)}`,
+        null, m.proyeccion >= m.metaMensual ? 'bien' : 'alerta'),
+      tile('Ticket promedio', pesos(m.ticketPromedio), `${m.ticketsMes} ventas en el mes`),
+      tile(`vs ${m.nombreMesAnt} a la fecha`, varTxt, `${m.nombreMesAnt} iba en ${pesos(m.antMismaFecha)} · cerró en ${pesos(m.totalMesAnt)}`, null, m.variacionMismaFecha >= 0 ? 'bien' : 'alerta'),
+    );
+
+    const dibujos = {
+      ventas: () => ventasPorDia(m),
+      comparativo: () => acumulado(m),
+      cajeros: () => barrasHorizontales((m.cajeros || []).map((c) => ({ nombre: c.cajero, valor: c.total, detalle: `${c.tickets} ventas · ticket ${pesos(c.tickets ? c.total / c.tickets : 0)}` })), { etiqueta: 'Ventas por cajero del mes' }),
+      pagos: () => barrasHorizontales([...(m.pagos || [])].sort((a, b) => b.valor - a.valor), { etiqueta: 'Medios de pago del mes' }),
+      horas: () => horasPico(m),
+      semana: () => diasSemana(m),
+    };
+    for (const fig of [...graficasResumen.children, ...graficasVentas.children]) {
+      const id = fig.dataset.g;
+      const lienzo = fig.querySelector('.grafica-lienzo');
+      try { lienzo.replaceChildren(dibujos[id]()); } catch { lienzo.replaceChildren(h('p', { class: 'nada' }, 'Sin datos suficientes.')); }
+      const nota = (m.analisis?.[id] || '').split('\n').slice(1).join(' ').replace(/[*_]/g, '');
+      fig.querySelector('.grafica-nota').textContent = nota;
+    }
+  }
+
+  function mostrarEstado(m, { actualizando = false, error = null } = {}) {
+    const edad = m ? (m.guardadoEn ? (Date.now() - m.guardadoEn) / 1000 + (m.edadSeg || 0) : m.edadSeg) : null;
+    estado.replaceChildren(
+      h('span', { class: `punto ${error ? 'rojo' : actualizando ? 'girando' : 'verde'}`, 'aria-hidden': 'true' }),
+      error ? error : actualizando ? `Actualizando con VectorPOS…${m ? ' (mostrando datos de ' + haceCuanto(edad) + ')' : ''}` : `Datos de VectorPOS · ${haceCuanto(edad)}`);
+  }
+
+  let sondeo = null;
+  async function cargar(fresco = false) {
+    clearTimeout(sondeo);
+    botonActualizar.disabled = true;
+    const previo = leerGuardado();
+    mostrarEstado(previo, { actualizando: true });
     try {
       const m = await (await pedirBot(`/api/panel/metricas${fresco ? '?fresco=1' : ''}`)).json();
-      const necesario = Math.max(0, (m.metaMensual - m.totalMes) / Math.max(1, m.diasMes - m.diaActual + 1));
-      const pct = Math.min(100, m.pctMeta);
-      const tile = (titulo, valor, detalle, extra) => h('div', { class: 'kpi' },
-        h('span', { class: 'kpi-titulo' }, titulo), h('strong', { class: 'kpi-valor' }, valor),
-        detalle ? h('span', { class: 'kpi-detalle' }, detalle) : null, extra);
-      kpis.replaceChildren(
-        tile('Hoy', pesos(m.totalHoy), `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}`),
-        tile(`Mes de ${m.nombreMesActual}`, pesos(m.totalMes), `${m.pctMeta}% de la meta de ${pesos(m.metaMensual)}`,
-          h('div', { class: 'barra-meta', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Avance de la meta' },
-            h('span', { style: `width:${pct}%` }))),
-        tile('Proyección al cierre', pesos(m.proyeccion), m.proyeccion >= m.metaMensual ? 'Alcanza la meta' : 'No alcanza la meta a este ritmo'),
-        tile('Necesario por día', pesos(necesario), `${m.diasMes - m.diaActual + 1} días quedan, contando hoy`),
-        tile('Ticket promedio', pesos(m.ticketPromedio), `${m.ticketsMes} ventas en el mes`),
-        tile('Mes anterior a la fecha', pesos(m.antMismaFecha), `${m.variacionMismaFecha >= 0 ? '+' : ''}${m.variacionMismaFecha}% · ${m.nombreMesAnt} cerró en ${pesos(m.totalMesAnt)}`),
-      );
-      if (m.cajeros?.length) {
-        const total = m.cajeros.reduce((s, c) => s + c.total, 0) || 1;
-        kpis.append(h('div', { class: 'kpi ancho' }, h('span', { class: 'kpi-titulo' }, 'Cajeros del mes'),
-          h('ol', { class: 'ranking' }, m.cajeros.map((c) => h('li', {},
-            h('span', {}, c.cajero), h('strong', {}, pesos(c.total)),
-            h('small', {}, `${Math.round((c.total / total) * 100)}% · ${c.tickets} ventas`))))));
-      }
-      kpis.append(h('p', { class: 'actualizado' }, `Datos de VectorPOS · ${m.generadoTexto}`,
-        h('button', { type: 'button', class: 'secundario chico', onclick: () => cargarCifras(true) }, 'Actualizar')));
+      pintar(m); guardar(m);
+      mostrarEstado(m, { actualizando: m.actualizando });
+      // El bot está trayendo datos nuevos: se vuelve a preguntar en 40 s
+      if (m.actualizando || m.edadSeg > 600) sondeo = setTimeout(() => cargar(), 40000);
     } catch (err) {
-      kpis.replaceChildren(h('p', { class: 'error' }, err.message),
-        h('button', { type: 'button', class: 'secundario chico', onclick: () => cargarCifras() }, 'Reintentar'));
-    } finally {
-      kpis.removeAttribute('aria-busy');
-    }
+      if (previo) mostrarEstado(previo, { error: `${err.message} Mostrando lo último guardado.` });
+      else { mostrarEstado(null, { error: err.message }); kpis.replaceChildren(h('p', { class: 'error' }, err.message)); }
+    } finally { botonActualizar.disabled = false; }
   }
 
-  async function cargarGrafica(tipo, titulo, figura) {
-    try {
-      const res = await pedirBot(`/api/panel/grafica/${tipo}`);
-      const url = URL.createObjectURL(await res.blob());
-      const analisis = decodeURIComponent(res.headers.get('X-Analisis') || '');
-      figura.replaceChildren(h('img', { class: 'grafica-img', src: url, alt: titulo }),
-        analisis ? h('figcaption', {}, textoTelegram(h, analisis.split('\n').slice(1).join('\n'))) : null);
-    } catch (err) {
-      figura.replaceChildren(h('p', { class: 'error' }, `${titulo}: ${err.message}`));
-    }
-  }
-
-  async function abrirInforme(op, nombre) {
+  // ── Informes ──
+  async function abrirInforme(op, nombre, fresco = false) {
     const cuerpo = h('div', { class: 'informe-cuerpo', 'aria-live': 'polite' },
-      h('p', { class: 'cargando' }, 'Consultando VectorPOS… puede tardar hasta un minuto.'));
+      h('div', { class: 'cargando-informe' }, h('span', { class: 'punto girando', 'aria-hidden': 'true' }),
+        h('span', {}, 'Consultando VectorPOS… un informe nuevo tarda entre 10 y 60 segundos.')));
+    const pie = h('p', { class: 'informe-pie' });
     dialogo.replaceChildren(
       h('div', { class: 'informe-cabecera' },
         h('h2', { id: 'titulo-informe' }, nombre),
         h('button', { type: 'button', class: 'secundario chico', onclick: () => dialogo.close() }, 'Cerrar')),
-      cuerpo);
+      cuerpo, pie);
     if (!dialogo.open) dialogo.showModal();
     try {
-      const r = await (await pedirBot(`/api/panel/informe/${op}`)).json();
+      const r = await (await pedirBot(`/api/panel/informe/${op}${fresco ? '?fresco=1' : ''}`)).json();
       if (!dialogo.open) return;
       const hijos = [];
-      for (const img of r.imagenes || []) hijos.push(imagenPng(h, img.png, nombre), textoTelegram(h, img.texto));
-      for (const t of r.textos || []) hijos.push(textoTelegram(h, t));
+      for (const img of r.imagenes || []) hijos.push(h('img', { class: 'grafica-img', src: `data:image/png;base64,${img.png}`, alt: nombre }), informeBonito(h, img.texto));
+      for (const t of r.textos || []) hijos.push(informeBonito(h, t));
       cuerpo.replaceChildren(...(hijos.length ? hijos : [h('p', { class: 'nada' }, 'El informe llegó vacío.')]));
+      pie.replaceChildren(`Generado ${haceCuanto(r.edadSeg)}`,
+        r.edadSeg > 30 ? h('button', { type: 'button', class: 'enlace', onclick: () => abrirInforme(op, nombre, true) }, 'Traer de nuevo') : null);
     } catch (err) {
       cuerpo.replaceChildren(h('p', { class: 'error' }, err.message),
         h('button', { type: 'button', class: 'primario', onclick: () => abrirInforme(op, nombre) }, 'Reintentar'));
     }
   }
 
-  const informes = h('div', { class: 'informes' }, GRUPOS.map(([grupo, items]) => h('section', { class: 'grupo-informes' },
-    h('h2', {}, grupo),
-    h('div', { class: 'botones-informe' }, items.map(([op, nombre]) =>
-      h('button', { type: 'button', class: 'informe-boton', onclick: () => abrirInforme(op, nombre) }, nombre))))));
-
-  for (const [tipo, titulo] of GRAFICAS) {
-    const figura = h('figure', { class: 'grafica' }, h('p', { class: 'cargando' }, `${titulo}…`));
-    graficas.append(figura);
-  }
-
   const vista = h('div', { class: 'reportes' },
-    h('div', { class: 'cabecera' }, h('h1', {}, 'Reportes')),
-    kpis,
-    h('h2', { class: 'subtitulo' }, 'Informes'),
-    h('p', { class: 'nota' }, 'Los mismos de Chu en Telegram, con cifras de VectorPOS al momento.'),
-    informes,
-    h('h2', { class: 'subtitulo' }, 'Gráficas'),
-    graficas,
+    h('div', { class: 'rep-cabecera' },
+      h('div', {}, h('h1', {}, 'Reportes'), estado),
+      botonActualizar),
+    pestanas,
+    ...Object.values(paneles),
     dialogo);
+  montarChu(h, vista);
+  elegir(seccion);
 
-  // Primero las cifras (una sola consulta a VectorPOS); las gráficas usan esos mismos datos.
-  cargarCifras().then(() => {
-    [...graficas.children].forEach((fig, i) => cargarGrafica(GRAFICAS[i][0], GRAFICAS[i][1], fig));
-  });
+  // Al instante: lo último guardado en este equipo; luego lo del bot
+  const previo = leerGuardado();
+  if (previo) { try { pintar(previo); } catch { /* datos viejos con otro formato */ } }
+  else kpis.append(...Array.from({ length: 6 }, () => h('div', { class: 'kpi esqueleto-kpi' })));
+  cargar();
   void avisar;
   return vista;
 }

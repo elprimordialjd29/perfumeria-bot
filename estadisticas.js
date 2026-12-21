@@ -8,7 +8,52 @@ const CACHE_MS = 10 * 60 * 1000;
 let _cache = null;
 let _enCurso = null;
 
+// La última lectura se guarda en la base (config) para que, tras reiniciar el bot,
+// la página y Telegram respondan al instante con esos datos mientras se actualizan.
+const CLAVE_DB = 'estadisticas_cache';
+let _cargadoDeDb = false;
+async function _cargarDeDb() {
+  if (_cargadoDeDb || _cache) return;
+  _cargadoDeDb = true;
+  try {
+    const txt = await require('./database').leerConfig(CLAVE_DB);
+    if (!txt) return;
+    const d = JSON.parse(txt);
+    d.generado = new Date(d.generado);
+    _cache = { ts: d.generado.getTime(), datos: d };
+    console.log(`📊 Estadísticas recuperadas de la base (de ${d.generado.toISOString()})`);
+  } catch (e) { console.warn('📊 No pude leer estadísticas guardadas:', e.message); }
+}
+
+/**
+ * Igual que obtenerDatos, pero si ya hay datos (aunque tengan más de 10 min) los devuelve
+ * enseguida y los actualiza por detrás. `edadMs` dice qué tan viejos son.
+ */
+async function obtenerDatosRapido() {
+  await _cargarDeDb();
+  if (_cache) {
+    const edadMs = Date.now() - _cache.ts;
+    if (edadMs >= CACHE_MS && !_enCurso) obtenerDatos({ forzar: true }).catch(e => console.warn('📊 Actualización en segundo plano:', e.message));
+    return { datos: _cache.datos, edadMs, actualizando: !!_enCurso };
+  }
+  const datos = await obtenerDatos();
+  return { datos, edadMs: 0, actualizando: false };
+}
+
+/** Deja las cifras listas cada 15 min en horario de tienda (8 am – 9 pm), si nadie más usa VectorPOS. */
+function iniciarPrecalentado() {
+  const tick = () => {
+    const h = Number(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota', hour: 'numeric', hour12: false }));
+    if (h < 8 || h >= 21 || _enCurso) return;
+    if (_cache && Date.now() - _cache.ts < 12 * 60 * 1000) return;
+    obtenerDatos({ forzar: true }).catch(e => console.warn('📊 Precalentado:', e.message));
+  };
+  setTimeout(tick, 3 * 60 * 1000);
+  setInterval(tick, 15 * 60 * 1000);
+}
+
 async function obtenerDatos({ forzar = false } = {}) {
+  await _cargarDeDb();
   if (!forzar && _cache && Date.now() - _cache.ts < CACHE_MS) return _cache.datos;
   if (_enCurso) return _enCurso; // dos pedidos seguidos comparten la misma consulta
   _enCurso = (async () => {
@@ -40,6 +85,7 @@ async function obtenerDatos({ forzar = false } = {}) {
       });
       const datos = { hoy, serie, cajeros, horas, metaMensual: monitor.META_MENSUAL, generado: new Date() };
       _cache = { ts: Date.now(), datos };
+      require('./database').guardarConfig(CLAVE_DB, JSON.stringify(datos)).catch(() => {});
       return datos;
     } finally {
       if (browser) await browser.close().catch(() => {});
@@ -120,4 +166,4 @@ async function generarGraficas(tipos = ORDEN_TODAS) {
   return { tipo: 'fotos', fotos };
 }
 
-module.exports = { obtenerDatos, calcularMetricas, generarGraficas, ANALISIS, ORDEN_TODAS, sumarDias };
+module.exports = { obtenerDatos, obtenerDatosRapido, iniciarPrecalentado, calcularMetricas, generarGraficas, ANALISIS, ORDEN_TODAS, sumarDias };

@@ -65,4 +65,4 @@ async function textoDeMensaje(bot, msg) {
   }
 }
 
-module.exports = { textoDeMensaje, disponible };
+module.exports = { textoDeMensaje, disponible, transcribir };

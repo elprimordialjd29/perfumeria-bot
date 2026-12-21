@@ -8,6 +8,8 @@
  *   GET /api/panel/metricas        → cifras del mes (hoy, meta, proyección, cajeros…)
  *   GET /api/panel/grafica/:tipo   → PNG de la gráfica (tablero, ventas, comparativo…)
  *   GET /api/panel/informe/:op     → el mismo informe que da Telegram (texto + gráficas)
+ *   POST /api/panel/chat {texto}   → hablarle a Chu por escrito (igual que en Telegram)
+ *   POST /api/panel/voz (audio)    → nota de voz: Chu la escucha y responde
  *
  * Variables opcionales:
  *   CLIENTES_API_URL  servidor de clientes (por defecto https://207-180-243-127.sslip.io)
@@ -57,8 +59,9 @@ function cors(req, res, next) {
   if (origen && (ORIGENES.includes(origen) || ORIGEN_PREVIA.test(origen))) {
     res.set('Access-Control-Allow-Origin', origen);
     res.set('Vary', 'Origin');
-    res.set('Access-Control-Allow-Headers', 'Authorization');
-    res.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.set('Access-Control-Expose-Headers', 'X-Analisis');
     res.set('Access-Control-Max-Age', '600');
   }
   if (req.method === 'OPTIONS') return res.sendStatus(204);
@@ -96,6 +99,17 @@ function aPartes(r) {
 }
 
 const _enCurso = new Map(); // dos pedidos del mismo informe a la vez comparten la consulta
+const _informes = new Map(); // op → { ts, datos } (10 min)
+const INFORME_MS = 10 * 60 * 1000;
+
+function sacarInforme(agente, op) {
+  if (!_enCurso.has(op)) {
+    _enCurso.set(op, agente.procesarMensaje(op, true)
+      .then(r => { const datos = { op, nombre: INFORMES[op], generado: new Date(), ...aPartes(r) }; _informes.set(op, { ts: Date.now(), datos }); return datos; })
+      .finally(() => _enCurso.delete(op)));
+  }
+  return _enCurso.get(op);
+}
 
 function montar(app, { agente, estadisticas, graficas }) {
   app.use('/api/panel', cors);
@@ -106,10 +120,14 @@ function montar(app, { agente, estadisticas, graficas }) {
 
   app.get('/api/panel/metricas', soloAdmin, async (req, res) => {
     try {
-      const datos = await estadisticas.obtenerDatos({ forzar: req.query.fresco === '1' });
-      const m = estadisticas.calcularMetricas(datos);
+      // Normal: responde al instante con lo último y actualiza por detrás. ?fresco=1 espera datos nuevos.
+      const r = req.query.fresco === '1'
+        ? { datos: await estadisticas.obtenerDatos({ forzar: true }), edadMs: 0, actualizando: false }
+        : await estadisticas.obtenerDatosRapido();
+      const m = estadisticas.calcularMetricas(r.datos);
       res.set('Cache-Control', 'no-store');
-      res.json({ ...m, generado: datos.generado });
+      const analisis = Object.fromEntries(GRAFICAS.map(t => { try { return [t, estadisticas.ANALISIS[t](m)]; } catch { return [t, '']; } }));
+      res.json({ ...m, analisis, generado: r.datos.generado, edadSeg: Math.round(r.edadMs / 1000), actualizando: r.actualizando });
     } catch (e) {
       console.error('🌐 Panel métricas:', e.message);
       res.status(503).json({ error: 'VectorPOS no respondió. Intenta en un minuto.' });
@@ -137,17 +155,55 @@ function montar(app, { agente, estadisticas, graficas }) {
     if (!INFORMES[op]) return res.status(404).json({ error: 'Informe desconocido.' });
     console.log(`🌐 Panel: ${req.usuarioPanel?.nombre || 'admin'} pidió «${INFORMES[op]}»`);
     try {
-      if (!_enCurso.has(op)) {
-        _enCurso.set(op, agente.procesarMensaje(op, true).finally(() => _enCurso.delete(op)));
-      }
-      const r = await _enCurso.get(op);
+      const guardado = _informes.get(op);
       res.set('Cache-Control', 'no-store');
-      res.json({ op, nombre: INFORMES[op], generado: new Date(), ...aPartes(r) });
+      if (req.query.fresco !== '1' && guardado && Date.now() - guardado.ts < INFORME_MS) {
+        return res.json({ ...guardado.datos, edadSeg: Math.round((Date.now() - guardado.ts) / 1000) });
+      }
+      res.json({ ...(await sacarInforme(agente, op)), edadSeg: 0 });
     } catch (e) {
       console.error('🌐 Panel informe:', e.message);
       res.status(503).json({ error: 'No pude sacar ese informe ahora. Intenta en un minuto.' });
     }
   });
+  // ── Hablarle a Chu desde la página (texto o voz) ──
+  const express = require('express');
+  let _ocupado = 0;
+  async function responder(req, res, texto, oido) {
+    if (_ocupado >= 2) return res.status(429).json({ error: 'Chu está atendiendo otra consulta. Intenta en unos segundos.' });
+    _ocupado++;
+    try {
+      console.log(`🌐 Panel chat (${req.usuarioPanel?.nombre || 'admin'}): «${texto.slice(0, 80)}»`);
+      const r = await agente.procesarMensaje(texto, true, { canal: 'web', usuario: req.usuarioPanel });
+      res.set('Cache-Control', 'no-store');
+      res.json({ oido, ...aPartes(r), acciones: r?.acciones || [] });
+    } catch (e) {
+      console.error('🌐 Panel chat:', e.message);
+      res.status(503).json({ error: 'No pude responder ahora. Intenta de nuevo.' });
+    } finally { _ocupado--; }
+  }
+
+  app.post('/api/panel/chat', soloAdmin, express.json({ limit: '20kb' }), async (req, res) => {
+    const texto = String(req.body?.texto || '').trim().slice(0, 2000);
+    if (!texto) return res.status(400).json({ error: 'Escribe algo.' });
+    responder(req, res, texto, null);
+  });
+
+  app.post('/api/panel/voz', soloAdmin,
+    express.raw({ type: ['audio/*', 'video/webm', 'video/mp4', 'application/octet-stream'], limit: '12mb' }),
+    async (req, res) => {
+      const voz = require('./voz');
+      if (!voz.disponible()) return res.status(503).json({ error: 'Falta GROQ_API_KEY para escuchar audios.' });
+      if (!Buffer.isBuffer(req.body) || req.body.length < 1000) return res.status(400).json({ error: 'No llegó el audio. Intenta de nuevo.' });
+      const tipo = String(req.headers['content-type'] || '');
+      const nombre = /mp4|m4a|aac/.test(tipo) ? 'voz.mp4' : /ogg/.test(tipo) ? 'voz.ogg' : /mpeg|mp3/.test(tipo) ? 'voz.mp3' : 'voz.webm';
+      let texto;
+      try { texto = await voz.transcribir(req.body, nombre); }
+      catch (e) { console.error('🌐 Panel voz:', e.message); return res.status(502).json({ error: 'No pude escuchar el audio. Intenta de nuevo.' }); }
+      if (!texto) return res.status(422).json({ error: 'No escuché nada. ¿Lo repites?' });
+      responder(req, res, texto, texto);
+    });
+
   console.log(`🌐 API del panel web lista en /api/panel (orígenes: ${ORIGENES.join(', ')})`);
 }
 
