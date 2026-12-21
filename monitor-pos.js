@@ -1511,7 +1511,16 @@ function _inferirCategoria(nombre, medida = '') {
  * Obtiene mapa {nombreNormalizado → categoria} desde el catálogo VectorPOS.
  * Usado para cruzar productos vendidos con su categoría real (ESENCIAS M/F/U, etc.)
  */
+// Las categorías casi no cambian: el mapa se guarda 1 hora para no abrir el navegador cada vez.
+let _mapaCategCache = null;   // { at, mapa }
 async function obtenerCategoriaProductos() {
+  if (_mapaCategCache && Date.now() - _mapaCategCache.at < 3600_000) return _mapaCategCache.mapa;
+  const mapa = await _leerMapaCategorias();
+  if (Object.keys(mapa).length) _mapaCategCache = { at: Date.now(), mapa };
+  return mapa;
+}
+
+async function _leerMapaCategorias() {
   const catalogo = await _obtenerCatalogoProductos();
   const mapa = {};
   if (catalogo) {

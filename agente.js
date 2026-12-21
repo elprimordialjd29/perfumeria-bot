@@ -993,7 +993,7 @@ async function analizarLibre(query) {
     // Obtener datos en paralelo: POS session + mes + inventario
     let browser = null;
     const [resMes, resInventario] = await Promise.allSettled([
-      monitor.monitorearVentasDiarias().catch(() => null),
+      monitor.ventasDiariasRecientes().catch(() => null),
       monitor.consultarAlertasInventario().catch(() => null),
     ]);
 
@@ -1005,11 +1005,11 @@ async function analizarLibre(query) {
       const pg = sesion.page;
       const inicioMes = monitor.fechaInicioMes();
 
-      const [ventasGen, cajerosData, prodData] = await Promise.allSettled([
-        monitor.extraerVentasGenerales(pg, r.hoy, r.hoy),
-        monitor.extraerVentasCajero(pg, r.hoy, r.hoy),
-        monitor.extraerVentasProducto(pg, inicioMes, r.hoy),
-      ]);
+      // Una misma página no puede abrir tres informes a la vez: van uno tras otro
+      const _paso = async (fn) => { try { return { value: await fn() }; } catch (e) { return { reason: e }; } };
+      const ventasGen   = await _paso(() => monitor.extraerVentasGenerales(pg, r.hoy, r.hoy));
+      const cajerosData = await _paso(() => monitor.extraerVentasCajero(pg, r.hoy, r.hoy));
+      const prodData    = await _paso(() => monitor.extraerVentasProducto(pg, inicioMes, r.hoy));
 
       if (ventasGen.value) {
         ventasHoyTotal   = ventasGen.value.total   || 0;
@@ -2132,13 +2132,13 @@ async function marcarContenidoDirecto(red) {
 
 async function reporteProductos(desde, hasta, titulo) {
   try {
-    // Lanzar sesión POS y catálogo en paralelo
-    const [{ browser, page }, mapaCateg] = await Promise.all([
-      monitor.crearSesionPOS(),
-      monitor.obtenerCategoriaProductos(),
-    ]);
-    const raw = await monitor.extraerVentasProducto(page, desde, hasta);
-    await browser.close();
+    // Uno tras otro: solo hay un navegador; en paralelo la sesión esperaba al catálogo
+    // y el catálogo a la sesión (se quedaba 3 min bloqueado).
+    const mapaCateg = await monitor.obtenerCategoriaProductos().catch(() => ({}));
+    const { browser, page } = await monitor.crearSesionPOS();
+    let raw = [];
+    try { raw = await monitor.extraerVentasProducto(page, desde, hasta); }
+    finally { await browser.close().catch(() => {}); }
 
     if (!raw.length) return `📦 Sin ventas de productos para ${titulo}.`;
 
