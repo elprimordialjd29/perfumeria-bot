@@ -398,6 +398,33 @@ function parsearFechasDeTexto(texto) {
   return null;
 }
 
+// ── Atajos con errores de escritura ──
+const sinTildes = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function distancia(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/** Devuelve el atajo más parecido si la diferencia es pequeña (1 letra en palabras cortas, 2 en largas). */
+function atajoParecido(texto, claves) {
+  const t = sinTildes(texto).replace(/[¿?¡!.,;:]+/g, '').trim();
+  if (t.length < 3 || t.split(/\s+/).length > 3) return null;
+  if (/^(gracias|casa|cosa|hola|listo|dale|bien|bueno|buenas|buenos|perfecto|vale|claro|ok|si|no)$/.test(t)) return null;
+  let mejor = null, dMejor = Infinity;
+  for (const k of claves) {
+    const kk = sinTildes(k);
+    if (kk === t || kk === t.replace(/s$/, '') || kk + 's' === t) return k;
+    if (kk.length < 5 || t.length < 5) continue;   // palabras cortas: solo exactas
+    const dd = distancia(t, kk);
+    if (dd < dMejor) { dMejor = dd; mejor = k; }
+  }
+  const max = t.length >= 8 ? 2 : 1;
+  return dMejor <= max ? mejor : null;
+}
+
 async function procesarMensaje(texto, esAdmin = true) {
   const t = texto.trim();
 
@@ -488,8 +515,11 @@ async function procesarMensaje(texto, esAdmin = true) {
     'tablero':        '[GRAFICA:tablero]',
     'dashboard':      '[GRAFICA:tablero]',
   };
-  if (palabrasRapidas[tLow]) {
-    const accion = palabrasRapidas[tLow];
+  // Tolerar errores de escritura: "fantante" → faltantes, "inbentario" → inventario
+  const clave = palabrasRapidas[tLow] ? tLow : atajoParecido(tLow, Object.keys(palabrasRapidas));
+  if (clave && clave !== tLow) console.log(`✏️  "${tLow}" → entendí "${clave}"`);
+  if (clave) {
+    const accion = palabrasRapidas[clave];
     historial.push({ role: 'user', content: texto });
     historial.push({ role: 'assistant', content: accion });
     return await ejecutarAccion(accion);

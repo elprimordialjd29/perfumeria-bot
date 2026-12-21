@@ -985,13 +985,13 @@ async function _obtenerSaldosBrutos() {
 
   const _timeoutPromise = new Promise((_, rej) => {
     _timeoutTimer = setTimeout(async () => {
-      console.warn('⏱  Timeout inventario 70s — cerrando browser forzosamente');
+      console.warn('⏱  Timeout inventario 120s — cerrando browser forzosamente');
       if (_browserRef) {
         try { await _browserRef.close(); } catch(_) {}
         _browserRef = null;
       }
-      rej(new Error('Timeout inventario (70s)'));
-    }, 70000);
+      rej(new Error('Timeout inventario (120s)'));
+    }, 120000);
   });
 
   // Wrapper que expone la referencia del browser
@@ -1270,8 +1270,9 @@ async function _obtenerSaldosBrutosImpl(onBrowserReady) {
           });
           console.log(`📌 Click CargarProductos: ${cargarProd || 'no encontrado'}`);
 
-          // Esperar XHR con Categoria (hasta 12s)
-          await new Promise(r => setTimeout(r, 12000));
+          // Esperar XHR con Categoria (hasta 12s, pero sale apenas llega: suele ser inmediato)
+          for (let t = 0; t < 24 && !(_catalogoXHR?.length > 5); t++) await new Promise(r => setTimeout(r, 500));
+          if (_catalogoXHR?.length > 5) await new Promise(r => setTimeout(r, 1000)); // por si llega otra página
           console.log(`📦 Catálogo capturado: ${_catalogoXHR?.length || 0} productos con Categoria`);
           if (_catalogoXHR?.[0]) console.log('📋 Campos catálogo:', Object.keys(_catalogoXHR[0]).join(', '));
         }
@@ -1493,7 +1494,37 @@ async function obtenerCategoriaProductos() {
 }
 
 /** Retorna TODOS los productos del inventario cruzando saldos + catálogo */
-async function consultarTodoInventario() {
+// El inventario de VectorPOS tarda 30-70 s en leerse. Se guarda unos minutos para que
+// varias preguntas seguidas respondan al instante, y si ya hay una lectura en curso,
+// las demás esperan esa misma en vez de abrir otro navegador.
+const INV_CACHE_MS = (parseInt(process.env.INVENTARIO_CACHE_MIN, 10) || 10) * 60 * 1000;
+let _invCache = null;        // { at, datos }
+let _invEnCurso = null;      // promesa de la lectura actual
+
+async function consultarTodoInventario({ fresco = false } = {}) {
+  if (!fresco && _invCache && Date.now() - _invCache.at < INV_CACHE_MS) {
+    console.log(`📦 Inventario desde memoria (hace ${Math.round((Date.now() - _invCache.at) / 1000)} s)`);
+    return _invCache.datos;
+  }
+  if (_invEnCurso) return _invEnCurso;
+  _invEnCurso = _leerInventarioCompleto()
+    .then(d => { if (d && d.length) _invCache = { at: Date.now(), datos: d }; return d; })
+    .catch(e => {
+      // Si VectorPOS falla pero hay una lectura reciente (< 1 h), se usa esa
+      if (_invCache && Date.now() - _invCache.at < 3600_000) {
+        console.warn(`⚠️ Inventario: ${e.message} — uso la lectura de hace ${Math.round((Date.now() - _invCache.at) / 60000)} min`);
+        return _invCache.datos;
+      }
+      throw e;
+    })
+    .finally(() => { _invEnCurso = null; });
+  return _invEnCurso;
+}
+
+/** Hora de la última lectura de inventario (para avisar en los reportes) */
+function edadInventario() { return _invCache ? Date.now() - _invCache.at : null; }
+
+async function _leerInventarioCompleto() {
   console.log('\n📦 Consultando inventario completo...');
 
   // Ejecutar SECUENCIALMENTE para no bloquear el semáforo del browser
@@ -2593,6 +2624,7 @@ module.exports = {
   getNivelAlerta,
   getUmbral: _getUmbral,
   calcularReposicion,
+  edadInventario,
   parsearCostoJSON,
   obtenerCategoriaProductos,
   extraerHistoricoFacturas,

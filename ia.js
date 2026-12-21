@@ -10,7 +10,7 @@ const Groq = require('groq-sdk');
 const CLAUDE_MODELO = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 // Lista inicial; si Groq dice que un modelo no existe, el bot pide la lista real a Groq
 let GROQ_MODELOS = (process.env.GROQ_MODELOS ||
-  'llama-3.3-70b-versatile,meta-llama/llama-4-scout-17b-16e-instruct,llama-3.1-8b-instant')
+  'openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3-32b,llama-3.3-70b-versatile')
   .split(',').map(s => s.trim()).filter(Boolean);
 
 const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
@@ -38,7 +38,7 @@ const enPausa = new Map();
 // Orden de preferencia para elegir entre los modelos que tenga la cuenta de Groq
 const PREFERENCIA = [/gpt-oss-120b/, /llama-4-maverick/, /llama-3\.3-70b/, /kimi-k2/, /qwen3?-32b/,
   /llama-4-scout/, /gpt-oss-20b/, /8b-instant|8b/];
-const NO_CHAT = /whisper|tts|orpheus|guard|playai|distil|compound|safeguard/i;
+const NO_CHAT = /whisper|tts|orpheus|guard|playai|distil|compound|safeguard|allam/i;
 
 let listaReal = null;      // { at, chat: [...], voz: [...] }
 async function modelosDisponibles(forzar = false) {
@@ -50,7 +50,11 @@ async function modelosDisponibles(forzar = false) {
   const chat = ids.filter(id => !NO_CHAT.test(id)).sort((a, b) => rango(a) - rango(b));
   const voz = ids.filter(id => /whisper/i.test(id)).sort((a, b) => (/turbo/.test(b) ? 1 : 0) - (/turbo/.test(a) ? 1 : 0));
   listaReal = { at: Date.now(), chat, voz };
-  console.log(`🧠 Groq: modelos de chat disponibles: ${chat.join(', ') || '(ninguno)'} · voz: ${voz.join(', ') || '(ninguno)'}`);
+  // Usar solo los modelos de la lista que la cuenta sí tiene (en el orden configurado)
+  const validos = GROQ_MODELOS.filter(m => chat.includes(m));
+  const nuevos = [...validos, ...chat.filter(m => !validos.includes(m))].slice(0, 4);
+  if (nuevos.length && nuevos.join() !== GROQ_MODELOS.join()) GROQ_MODELOS = nuevos;
+  console.log(`🧠 Groq: uso ${GROQ_MODELOS.join(' → ')} · voz: ${voz[0] || '(ninguno)'}`);
   return listaReal;
 }
 
