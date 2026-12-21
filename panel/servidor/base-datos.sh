@@ -48,10 +48,15 @@ paso "3/4 Permitir que Railway se conecte (solo con SSL y clave, solo a esta bas
 HBA=$(psql_root -c "show hba_file")
 REGLA="hostssl $DB $DB_USER 0.0.0.0/0 scram-sha-256"
 grep -qF "$REGLA" "$HBA" || echo "$REGLA" >> "$HBA"
-psql_root -c "alter system set listen_addresses = '*'"
 psql_root -c "alter system set password_encryption = 'scram-sha-256'"
-systemctl restart postgresql 2>/dev/null || pg_ctlcluster $(pg_lsclusters -h | awk 'NR==1{print $1" "$2}') restart
-sleep 2
+psql_root -c "select pg_reload_conf()" >/dev/null   # aplica la regla sin cortar a otras apps
+# Solo si PostgreSQL no escucha aún por internet hace falta reiniciarlo (2-3 segundos)
+if [ "$(psql_root -c "show listen_addresses")" != "*" ]; then
+  psql_root -c "alter system set listen_addresses = '*'"
+  echo "Reiniciando PostgreSQL (2-3 segundos) para que escuche conexiones de Railway…"
+  systemctl restart postgresql 2>/dev/null || pg_ctlcluster $(pg_lsclusters -h | awk 'NR==1{print $1" "$2}') restart
+  sleep 2
+fi
 [ "$(psql_root -c "show ssl")" = on ] || echo "⚠️  SSL apagado: pon ssl = on en postgresql.conf o Railway no podrá entrar"
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   ufw allow "$PG_PORT"/tcp >/dev/null && echo "Puerto $PG_PORT abierto en ufw"
