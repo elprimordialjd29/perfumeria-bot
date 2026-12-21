@@ -155,8 +155,28 @@
 .mic.grabando { background: var(--rojo); color: #fff; animation: pulso 1.2s ease-out infinite; }
 @keyframes pulso { 0% { box-shadow: 0 0 0 0 rgba(255,69,58,.55); } 100% { box-shadow: 0 0 0 14px rgba(255,69,58,0); } }
 
+/* Filtro de período (Todos / meses / Desde–Hasta) */
+.periodo { display: grid; gap: .65rem; background: var(--superficie); border-radius: var(--radio); padding: .9rem 1rem; }
+.chips-meses { display: flex; flex-wrap: wrap; gap: .45rem; }
+.chip-mes { background: transparent; color: var(--tinta); border: 1px solid var(--linea); font-weight: 500; font-size: .9rem; padding: .45rem .95rem; min-height: 2.25rem; }
+.chip-mes:hover:not(:disabled) { border-color: var(--suave); }
+.chip-mes[aria-pressed="true"] { background: var(--acento); color: #000; border-color: var(--acento); font-weight: 600; }
+.chip-mes:disabled { opacity: .35; cursor: default; }
+.periodo-rango { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; color: var(--suave); font-size: .9rem; }
+.periodo-rango label { display: inline-flex; align-items: center; gap: .45rem; }
+.periodo-rango select { width: auto; min-width: 8.5rem; padding: .45rem .7rem; }
+.periodo-rango .sel-anio { min-width: 6rem; }
+.periodo-ayuda { margin: 0; color: var(--suave); font-size: .85rem; }
+.periodo-vista { display: grid; gap: .75rem; }
+.periodo-vista[hidden], .graficas[hidden] { display: none; }
+.kpis-periodo .kpi-valor { font-size: 1.5rem; }
+.solo-angosto { display: none; }
+
 @media (max-width: 767px) {
   .solo-ancho { display: none; }
+  .solo-angosto { display: inline; }
+  .chip-mes { padding: .45rem .7rem; font-size: .85rem; }
+  .periodo-rango select { min-width: 7.5rem; }
   .segmento { padding: .6rem .7rem; font-size: .88rem; }
   .rep-cabecera h1 { font-size: 1.6rem; }
   .dialogo-informe, .dialogo-chu { width: 100vw; max-height: 92dvh; }

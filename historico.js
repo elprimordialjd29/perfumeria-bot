@@ -251,4 +251,37 @@ async function perfilNegocio() {
   ].filter(Boolean).join('\n');
 }
 
-module.exports = { iniciar, sincronizar, resumenEstado, prepararTablas, activo, perfilNegocio };
+
+// Datos de un año para el filtro por meses del panel web (cifras exactas del histórico).
+const _anios = new Map(); // anio → { ts, datos }
+async function datosAnio(anio) {
+  if (!activo()) throw new Error('Histórico desactivado (falta DATABASE_URL)');
+  anio = Number(anio);
+  const g = _anios.get(anio);
+  if (g && Date.now() - g.ts < 10 * 60 * 1000) return g.datos;
+  await prepararTablas();
+  const ini = `${anio}-01-01`, fin = `${anio}-12-31`;
+  const [dias, cajeros, horas, rango] = await Promise.all([
+    db().query(`select fecha, total, tickets, efectivo, bancolombia, nequi from ventas_dia where fecha between $1 and $2 order by fecha`, [ini, fin]),
+    db().query(`select to_char(fecha, 'YYYY-MM') mes, cajero, sum(total) total, sum(tickets) tickets, count(*) dias
+                from ventas_cajero_dia where fecha between $1 and $2 group by 1, 2 order by 1, 3 desc`, [ini, fin]),
+    db().query(`select to_char(fecha, 'YYYY-MM') mes, hora, sum(total) total from ventas_hora_dia where fecha between $1 and $2 group by 1, 2 order by 1, 2`, [ini, fin]),
+    db().query(`select (select min(fecha) from ventas_dia) dias_desde, (select max(fecha) from ventas_dia) dias_hasta,
+                       (select min(fecha) from ventas_cajero_dia) cajeros_desde`),
+  ]);
+  const r = rango.rows[0] || {};
+  const desdeAnio = r.dias_desde ? Number(String(r.dias_desde).slice(0, 4)) : anio;
+  const hastaAnio = r.dias_hasta ? Number(String(r.dias_hasta).slice(0, 4)) : anio;
+  const datos = {
+    anio,
+    anios: Array.from({ length: Math.max(1, hastaAnio - desdeAnio + 1) }, (_, i) => hastaAnio - i),
+    diasDesde: r.dias_desde, diasHasta: r.dias_hasta, cajerosDesde: r.cajeros_desde,
+    dias: dias.rows.map(d => [d.fecha, d.total, d.tickets, d.efectivo, d.bancolombia, d.nequi]),
+    cajeros: cajeros.rows.map(c => [c.mes, c.cajero, Number(c.total), Number(c.tickets), Number(c.dias)]),
+    horas: horas.rows.map(h => [h.mes, h.hora, Number(h.total)]),
+  };
+  _anios.set(anio, { ts: Date.now(), datos });
+  return datos;
+}
+
+module.exports = { datosAnio, iniciar, sincronizar, resumenEstado, prepararTablas, activo, perfilNegocio };

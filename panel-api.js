@@ -166,6 +166,19 @@ function montar(app, { agente, estadisticas, graficas }) {
       res.status(503).json({ error: 'No pude sacar ese informe ahora. Intenta en un minuto.' });
     }
   });
+  // ── Ventas por año / meses (histórico exacto en PostgreSQL) ──
+  app.get('/api/panel/historial', soloAdmin, async (req, res) => {
+    const anio = Number(req.query.anio) || Number(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota', year: 'numeric' }));
+    if (anio < 2015 || anio > 2100) return res.status(400).json({ error: 'Año no válido.' });
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json(await require('./historico').datosAnio(anio));
+    } catch (e) {
+      console.error('🌐 Panel historial:', e.message);
+      res.status(503).json({ error: 'No pude leer el histórico de ventas ahora.' });
+    }
+  });
+
   // ── Hablarle a Chu desde la página (texto o voz) ──
   const express = require('express');
   let _ocupado = 0;

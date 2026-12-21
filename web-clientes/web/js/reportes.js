@@ -4,6 +4,7 @@
 import { pedirBot, informeBonito, haceCuanto } from './chu-api.js';
 import { ventasPorDia, acumulado, barrasHorizontales, horasPico, diasSemana, pesos } from './graficas.js';
 import { montarChu } from './chu.js';
+import { montarPeriodo } from './periodo.js';
 
 const SECCIONES = [
   ['resumen', 'Resumen'],
@@ -94,6 +95,7 @@ export async function vistaReportes(h, avisar) {
       paneles[k].hidden = k !== clave;
     }
     dibujarGraficas();
+    periodo?.dibujar();
   }
 
   const tarjetasInformes = (lista) => h('div', { class: 'tarjetas-informe' }, lista.map(([op, nombre, desc]) =>
@@ -112,7 +114,13 @@ export async function vistaReportes(h, avisar) {
     figura('Horas pico · promedio por día', 'horas'),
     figura('Días de la semana · promedio', 'semana'));
 
-  paneles.resumen.append(kpis, graficasResumen);
+  // Filtro de período: el mes actual muestra sus gráficas de siempre; otros meses o «Todos», las del período
+  let periodo = null;
+  periodo = montarPeriodo(h, (mesActual) => {
+    graficasResumen.hidden = !mesActual;
+    requestAnimationFrame(() => (mesActual ? dibujarGraficas() : periodo?.dibujar()));
+  });
+  paneles.resumen.append(kpis, periodo.barra, graficasResumen, periodo.vista);
   paneles.ventas.append(graficasVentas, h('h2', { class: 'subtitulo' }, 'Informes de ventas'), tarjetasInformes(INFORMES.ventas));
   paneles.inventario.append(h('p', { class: 'nota' }, 'El inventario se lee completo de VectorPOS y queda listo 10 minutos para todos los informes de esta sección.'), tarjetasInformes(INFORMES.inventario));
   paneles.caja.append(tarjetasInformes(INFORMES.caja));

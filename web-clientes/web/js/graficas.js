@@ -191,4 +191,32 @@ export const diasSemana = (m, W) => {
     'Venta promedio por día de la semana (12 semanas)', 'promedio de 12 semanas', W);
 };
 
+/** Ventas por día de un período elegido (sin meta: línea del promedio). Resalta el mejor día. */
+export function ventasPeriodo(serie, W = 560) {
+  const H = altoPara(W), x0 = 58, x1 = W - 8, y0 = 16, y1 = H - 28;
+  const prom = serie.reduce((a, d) => a + d.total, 0) / Math.max(1, serie.length);
+  const max = techo(Math.max(prom * 1.2, ...serie.map((d) => d.total)));
+  const svg = lienzo(W, H, `Ventas por día del período, promedio ${pesos(prom)}`);
+  ejeY(svg, max, x0, x1, y0, y1);
+  const paso = (x1 - x0) / Math.max(1, serie.length), ancho = Math.max(1.5, paso - (paso > 6 ? 2 : 0.5));
+  const yDe = (v) => y1 - ((y1 - y0) * v) / max;
+  const mejor = serie.reduce((m, d) => (d.total > (m?.total ?? -1) ? d : m), null);
+  const cada = Math.max(1, Math.ceil(serie.length / (W < 420 ? 5 : 8)));
+  serie.forEach((d, i) => {
+    const x = x0 + i * paso + (paso - ancho) / 2, y = yDe(d.total);
+    svg.append(s('path', { d: barraV(x, y, ancho, y1 - y, Math.min(4, ancho / 2)), fill: d === mejor ? C.fuerte : C.dato }));
+    if (i % cada === 0) svg.append(texto(x + ancho / 2, H - 10, fechaCorta(d.fecha), { 'text-anchor': 'middle' }));
+  });
+  const ym = yDe(prom);
+  svg.append(s('line', { x1: x0, x2: x1, y1: ym, y2: ym, stroke: C.tinta, 'stroke-width': 1.5, 'stroke-dasharray': '5 4', opacity: .75 }));
+  svg.append(texto(x0 + 4, ym - 7, `Promedio ${pesosCorto(prom)}`, { fill: C.tinta, 'font-weight': 600 }));
+  serie.forEach((d, i) => svg.append(zona({ x: x0 + i * paso, y: y0, width: paso, height: y1 - y0 }, fechaLarga(d.fecha), pesos(d.total),
+    `${d.tickets} ${d.tickets === 1 ? 'venta' : 'ventas'}${d === mejor ? ' · mejor día' : ''}`)));
+  return svg;
+}
+
+/** Ventas por mes (columnas); resalta los 3 mejores. */
+export const ventasPorMes = (filas, W) => columnas(filas.map((f) => ({ nombre: f.mes, corto: f.corto, largo: f.largo, valor: f.total })),
+  'Ventas por mes', 'total del mes', W);
+
 export { pesos, pesosCorto, fechaLarga };
