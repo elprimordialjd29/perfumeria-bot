@@ -20,6 +20,16 @@ async function obtenerDatos({ forzar = false } = {}) {
       const sesion = await monitor.crearSesionPOS();
       browser = sesion.browser;
       const serie = await monitor.extraerVentasGenerales(sesion.page, desde, hoy);
+      // Caja abierta: hoy aún no sale en ventas generales → se toma de "venta por producto"
+      if (!serie.some(d => d.fecha === hoy && d.totalVentas > 0)) {
+        const prod = await monitor.extraerVentasProducto(sesion.page, hoy, hoy).catch(() => []);
+        const t = Math.round(prod.reduce((s, p) => s + (p.valor || 0), 0));
+        if (t > 0) {
+          const i = serie.findIndex(d => d.fecha === hoy);
+          const fila = { fecha: hoy, totalVentas: t, tickets: 0, efectivo: 0, bancolombia: 0, nequi: 0, enVivo: true };
+          if (i >= 0) serie[i] = { ...serie[i], ...fila }; else serie.push(fila);
+        }
+      }
       const cajeros = await monitor.extraerVentasCajero(sesion.page, inicioMes, hoy).catch(e => {
         console.warn('estadísticas: sin cajeros —', e.message);
         return [];

@@ -715,9 +715,17 @@ async function monitorearVentasDiarias() {
     // Datos de hoy — usamos cajeros como fuente principal (ventas/general
     // puede retornar vacío para rangos cortos por formato de fecha en VectorPOS)
     const cajerosHoy = await extraerVentasCajero(page, hoy, hoy);
-    const totalHoy   = cajerosHoy.reduce((s, c) => s + c.total,   0);
+    let totalHoy     = cajerosHoy.reduce((s, c) => s + c.total,   0);
     const ticketsHoy = cajerosHoy.reduce((s, c) => s + c.tickets, 0);
-    console.log(`✅ Hoy: $${totalHoy.toLocaleString('es-CO')} | ${ticketsHoy} tickets`);
+    // Con la caja abierta, "por cajero" y "ventas generales" todavía no muestran lo de hoy;
+    // "venta por producto" sí lo muestra en vivo.
+    let hoyEnVivo = false;
+    if (totalHoy === 0) {
+      const prodHoy = await extraerVentasProducto(page, hoy, hoy).catch(() => []);
+      const t = prodHoy.reduce((s, p) => s + (p.valor || 0), 0);
+      if (t > 0) { totalHoy = Math.round(t); hoyEnVivo = true; }
+    }
+    console.log(`✅ Hoy: $${totalHoy.toLocaleString('es-CO')} | ${ticketsHoy} tickets${hoyEnVivo ? ' (caja abierta: por producto)' : ''}`);
 
     // Guardar en Supabase
     if (totalHoy > 0) {
@@ -731,7 +739,9 @@ async function monitorearVentasDiarias() {
 
     // Acumulado del mes
     const ventasMes = await extraerVentasGenerales(page, inicioMes, hoy);
-    const totalMes = ventasMes.reduce((s, v) => s + v.totalVentas, 0);
+    const hoyEnMes = ventasMes.filter(v => v.fecha === hoy).reduce((s, v) => s + v.totalVentas, 0);
+    // Si el mes aún no trae lo de hoy (caja abierta), se suma lo vendido hoy
+    const totalMes = ventasMes.reduce((s, v) => s + v.totalVentas, 0) + (hoyEnMes === 0 ? totalHoy : 0);
     console.log(`📅 Mes acumulado: $${totalMes.toLocaleString('es-CO')}`);
 
     // Guardar acumulado del mes en config para que el inicio lo muestre sin Chrome
@@ -753,7 +763,7 @@ async function monitorearVentasDiarias() {
     browser = null;
 
     return {
-      hoy: { fecha: hoy, total: totalHoy, tickets: ticketsHoy },
+      hoy: { fecha: hoy, total: totalHoy, tickets: ticketsHoy, enVivo: hoyEnVivo },
       totalMes,
       cajerosMes,
       meta: META_MENSUAL,
@@ -800,7 +810,7 @@ function generarMensajeMeta(datos) {
 
   return `${emoji} *VENTAS VECTORPOS - ${hoy.fecha}*
 
-💵 *Hoy:* $${hoy.total.toLocaleString('es-CO')} (${hoy.tickets} tickets)
+💵 *Hoy:* $${hoy.total.toLocaleString('es-CO')} ${hoy.enVivo ? '(caja abierta)' : `(${hoy.tickets} tickets)`}
 
 📊 *Mes (${diasTranscurridos} días):*
 ${barra} ${porcentajeMeta}%
@@ -1946,13 +1956,17 @@ async function extraerVentasPorHoraDia(page, fechaInicial, fechaFinal) {
   let horasHeader = []; // ["Dia","Total","Hora_5","Hora_6",...,"Hora_23"]
   const salida = [];
   for (const fila of filas) {
-    if (/^(d[ií]a|fecha)$/i.test(fila[0] || '')) {
+    // Encabezado: "Dia | Total | Hora_5 …" (antes) o "Por fecha | 05:00 - 05:59 | …" (ahora)
+    if (/^(d[ií]a|fecha|por fecha)$/i.test(fila[0] || '')) {
       horasHeader = fila;
       continue;
     }
     if (!fila[0] || !fila[0].match(/^\d{4}-\d{2}-\d{2}/)) continue;
-    for (let i = 2; i < horasHeader.length; i++) {
-      const hora = parseInt((horasHeader[i] || '').match(/\d+/)?.[0] ?? String(i + 3), 10);
+    for (let i = 1; i < horasHeader.length; i++) {
+      const enc = horasHeader[i] || '';
+      const m = enc.match(/^Hora_(\d+)$/i) || enc.match(/^(\d{1,2}):\d{2}/);
+      if (!m) continue; // columnas como "Total"
+      const hora = parseInt(m[1], 10);
       const total = parsearMonto(fila[i]);
       salida.push({ fecha: fila[0].slice(0, 10), hora, total });
     }

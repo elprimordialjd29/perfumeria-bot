@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Clientes · Perfumería Salma</title>
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Clientes y cumpleaños de Perfumería Salma">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="barra" hidden>
+    <a class="marca" href="#inicio">Perfumería Salma</a>
+    <nav class="pestanas" aria-label="Secciones">
+      <a href="#inicio" data-vista="inicio"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7c-2-4-6-4-6-1s6 1 6 1zm0 0c2-4 6-4 6-1s-6 1-6 1z"/></svg><span>Inicio</span></a>
+      <a href="#clientes" data-vista="clientes"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3.2-6 6.5-6s6 2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .7 3.2 2.6 3.5 6"/></svg><span>Clientes</span></a>
+      <a href="#reportes" data-vista="reportes" data-solo-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reportes</span></a>
+      <a href="#vendedores" data-vista="vendedores" data-solo-admin hidden><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.5-4 3.2-6 6.5-6 1.6 0 3 .5 4.1 1.3M18 13v7M14.5 16.5h7"/></svg><span>Vendedores</span></a>
+      <a href="#ajustes" data-vista="ajustes"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Ajustes</span></a>
+    </nav>
+  </header>
+
+  <main id="app" tabindex="-1"></main>
+
+  <dialog id="dialogo-cliente" aria-labelledby="titulo-dialogo">
+    <form id="form-cliente" method="dialog" novalidate>
+      <h2 id="titulo-dialogo">Agregar cliente</h2>
+      <p class="registro-dialogo" hidden></p>
+      <label>Nombre<input name="nombre" autocomplete="off" required maxlength="100"></label>
+      <label>Teléfono<input name="telefono" type="tel" inputmode="tel" required placeholder="300 123 4567"></label>
+      <fieldset>
+        <legend>Cumpleaños</legend>
+        <div class="fecha">
+          <label>Día<select name="dia" required></select></label>
+          <label>Mes<select name="mes" required></select></label>
+          <label>Año (opcional)<input name="anio" type="number" inputmode="numeric" min="1900" placeholder="1990"></label>
+        </div>
+      </fieldset>
+      <fieldset class="autorizacion">
+        <legend>¿Autoriza a Perfumería Salma a guardar sus datos y enviarle mensajes por WhatsApp (como felicitaciones de cumpleaños)?</legend>
+        <div class="opciones">
+          <label class="opcion"><input type="radio" name="autoriza" value="si"> Sí</label>
+          <label class="opcion"><input type="radio" name="autoriza" value="no"> No</label>
+        </div>
+        <p class="autoriza-dialogo" hidden></p>
+      </fieldset>
+      <label>Notas<textarea name="notas" rows="2" maxlength="500" placeholder="Perfume favorito, talla de regalo…"></textarea></label>
+      <p class="error" role="alert" hidden></p>
+      <div class="acciones">
+        <button type="button" class="peligro" data-accion="borrar" hidden>Borrar</button>
+        <span class="espacio"></span>
+        <button type="button" class="secundario" data-accion="cancelar">Cancelar</button>
+        <button type="submit" class="primario">Guardar cliente</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="aviso" role="status" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

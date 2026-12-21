@@ -75,3 +75,16 @@
   1000 veces más caro (ej. Y-YVES MEN $20.723.472 en vez de $20.723). Ahora se usa `parsearCostoJSON`.
 - Alcohol: se repone por **galón** (3.785 ml ≈ 2.990 g). Mínimo configurable con `ALCOHOL_MIN_GALONES`
   (por defecto 1). El reporte dice "Comprar N galón(es)" y su costo.
+
+## Autoprueba, cifras de hoy en vivo y pestaña «Reportes» en la página de clientes (21 dic 2026)
+
+- `/revisar` (admin) corre todos los informes y dice cuáles fallan o tardan. En Railway, cambiar la
+  variable `AUTOPRUEBA` hace que corra una vez al arrancar (resultado en el log con 🧪).
+- Con la caja abierta VectorPOS no muestra lo de hoy en "por cajero" ni en "ventas generales": ahora
+  Hoy y el acumulado del mes toman lo vendido hoy de "venta por producto" (en vivo).
+- Ventas por hora: lee el formato nuevo de VectorPOS ("Por fecha | 05:00 - 05:59 | …").
+- Semana = últimos 7 días contando hoy. Días restantes del mes cuentan hoy.
+- `panel-api.js`: `/api/panel/*` para la página de clientes (Vercel). Usa la misma sesión de esa
+  página: el bot pregunta `/api/yo` al servidor de clientes y solo responde a rol admin.
+- `web-clientes/`: copia de la página de clientes con la pestaña nueva «Reportes» (cifras del mes,
+  ranking de cajeros, todos los informes de Telegram y las 7 gráficas).
