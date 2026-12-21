@@ -179,6 +179,30 @@ function montar(app, { agente, estadisticas, graficas }) {
     }
   });
 
+  // ── Inventario completo en filas (para descargar en Excel) ──
+  app.get('/api/panel/inventario', soloAdmin, async (req, res) => {
+    try {
+      const monitor = require('./monitor-pos');
+      const inv = await monitor.consultarTodoInventario({ fresco: req.query.fresco === '1' }) || [];
+      const productos = inv.map(p => {
+        const u = monitor.getUmbral(p.nombre, p.medida, p.categoria);
+        const estado = p.saldo <= 0 ? 'Agotado' : p.saldo <= u.critico ? 'Crítico' : p.saldo <= u.alerta ? 'Bajo' : 'OK';
+        const rep = estado === 'OK' ? null : monitor.calcularReposicion(p);
+        return {
+          categoria: p.categoria || 'OTROS', nombre: p.nombre, codigo: p.codigo || '', saldo: p.saldo, medida: p.medida || '',
+          costoUnidad: p.costoUnidad || 0, costoTotal: Math.round(p.costoTotal || 0), estado, minimo: u.alerta,
+          reponer: rep ? rep.texto : '', costoReponer: rep ? rep.costo : 0,
+        };
+      }).sort((a, b) => a.categoria.localeCompare(b.categoria, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
+      const edad = monitor.edadInventario();
+      res.set('Cache-Control', 'no-store');
+      res.json({ productos, leido: new Date(Date.now() - (edad || 0)).toISOString() });
+    } catch (e) {
+      console.error('🌐 Panel inventario:', e.message);
+      res.status(503).json({ error: 'No pude leer el inventario de VectorPOS ahora.' });
+    }
+  });
+
   // ── Hablarle a Chu desde la página (texto o voz) ──
   const express = require('express');
   let _ocupado = 0;

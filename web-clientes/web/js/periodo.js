@@ -2,6 +2,7 @@
 // Las cifras salen del histórico exacto (PostgreSQL) y se calculan aquí mismo: cambiar de mes es instantáneo.
 import { pedirBot } from './chu-api.js';
 import { ventasPeriodo, ventasPorMes, barrasHorizontales, horasPico, pesos } from './graficas.js';
+import { exportarExcel } from './exportar.js';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -29,12 +30,14 @@ export function montarPeriodo(h, alCambiar) {
   const desde = h('select', { 'aria-label': 'Desde', onchange: () => rango() }, opciones());
   const hasta = h('select', { 'aria-label': 'Hasta', onchange: () => rango() }, opciones());
   const selAnio = h('select', { 'aria-label': 'Año', class: 'sel-anio', onchange: () => cambiarAnio(Number(selAnio.value)) }, h('option', { value: String(anio) }, String(anio)));
-  const estado = h('p', { class: 'periodo-ayuda' }, 'Toca varios meses para sumarlos, o elige un rango con Desde/Hasta.');
+  const estado = h('p', { class: 'periodo-ayuda' }, 'Toca varios meses para sumarlos, o elige un rango con Desde/Hasta. «Descargar Excel» baja lo elegido + inventario + clientes.');
+  const TEXTO_EXCEL = 'Descargar Excel';
+  const botonExcel = h('button', { type: 'button', class: 'secundario chico boton-excel', onclick: () => bajarExcel() }, TEXTO_EXCEL);
 
   const barra = h('div', { class: 'periodo' },
     h('div', { class: 'chips-meses', role: 'group', 'aria-label': 'Meses' }, chipTodos, ...chips),
     h('div', { class: 'periodo-rango' },
-      h('label', {}, 'Desde ', desde), h('label', {}, 'Hasta ', hasta), h('label', { class: 'lbl-anio', hidden: true }, 'Año ', selAnio)),
+      h('label', {}, 'Desde ', desde), h('label', {}, 'Hasta ', hasta), h('label', { class: 'lbl-anio', hidden: true }, 'Año ', selAnio), botonExcel),
     estado);
 
   const kpis = h('div', { class: 'kpis kpis-periodo' });
@@ -62,7 +65,7 @@ export function montarPeriodo(h, alCambiar) {
     const actual = esMesActual();
     vista.hidden = actual;
     alCambiar(actual);
-    if (actual) { estado.textContent = 'Toca varios meses para sumarlos, o elige un rango con Desde/Hasta.'; return; }
+    if (actual) { estado.textContent = 'Toca varios meses para sumarlos, o elige un rango con Desde/Hasta. «Descargar Excel» baja lo elegido + inventario + clientes.'; return; }
     if (!datos) { estado.textContent = 'Cargando el histórico de ventas…'; kpis.replaceChildren(...Array.from({ length: 4 }, () => h('div', { class: 'kpi esqueleto-kpi' }))); graficas.replaceChildren(); return; }
     pintarPeriodo();
   }
@@ -108,6 +111,32 @@ export function montarPeriodo(h, alCambiar) {
     }
   }
 
+  function nombrePeriodo(meses) {
+    return meses.length === 12 || (meses.length > 1 && meses.length === MESES.filter((_, i) => !futuro(i + 1) && conDatos(i + 1)).length)
+      ? `Todo ${anio}` : meses.length === 1 ? `${MESES[meses[0] - 1]} ${anio}` : meses.length > 2 && meses.at(-1) - meses[0] === meses.length - 1
+        ? `${MESES[meses[0] - 1]} a ${MESES[meses.at(-1) - 1]} ${anio}` : meses.map((m) => CORTO[m - 1]).join(' + ') + ` ${anio}`;
+  }
+
+  // ── Excel del período elegido (+ inventario y clientes) ──
+  async function bajarExcel() {
+    if (botonExcel.disabled) return;
+    botonExcel.disabled = true;
+    const poner = (t) => { botonExcel.textContent = t; };
+    try {
+      if (!datos) { poner('Cargando ventas…'); await cargar(); }
+      if (!datos) throw new Error('No pude cargar el histórico de ventas. Intenta de nuevo.');
+      const meses = [...sel].sort((a, b) => a - b);
+      const r = await exportarExcel({ anio, meses, datos, nombre: nombrePeriodo(meses) }, poner);
+      poner('✓ Descargado');
+      if (!r.inventario) estado.textContent = 'Excel descargado. El inventario no se pudo leer ahora; vuelve a intentarlo en un minuto para incluirlo.';
+    } catch (err) {
+      estado.textContent = err.message || 'No pude armar el Excel.';
+      poner(TEXTO_EXCEL);
+    } finally {
+      setTimeout(() => { botonExcel.disabled = false; poner(TEXTO_EXCEL); }, 2500);
+    }
+  }
+
   // ── Cifras y gráficas del período ──
   let ultimoPintado = null;
   function pintarPeriodo() {
@@ -121,9 +150,7 @@ export function montarPeriodo(h, alCambiar) {
       const k = `${anio}-${mm(m)}`;
       return { mes: k, corto: CORTO[m - 1], largo: `${MESES[m - 1]} ${anio}`, total: dias.filter((d) => d.fecha.startsWith(k)).reduce((a, d) => a + d.total, 0) };
     });
-    const nombre = meses.length === 12 || (meses.length > 1 && meses.length === MESES.filter((_, i) => !futuro(i + 1) && conDatos(i + 1)).length)
-      ? `Todo ${anio}` : meses.length === 1 ? `${MESES[meses[0] - 1]} ${anio}` : meses.length > 2 && meses.at(-1) - meses[0] === meses.length - 1
-        ? `${MESES[meses[0] - 1]} a ${MESES[meses.at(-1) - 1]} ${anio}` : meses.map((m) => CORTO[m - 1]).join(' + ') + ` ${anio}`;
+    const nombre = nombrePeriodo(meses);
     const incluyeHoy = claves.has(hoy.slice(0, 7));
     estado.textContent = `${nombre} · ${conVentas.length} días con ventas · cifras exactas del histórico${incluyeHoy ? ' (hoy se suma cada 45 min)' : ''}.`;
 

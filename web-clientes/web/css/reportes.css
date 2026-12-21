@@ -166,6 +166,8 @@
 .periodo-rango label { display: inline-flex; align-items: center; gap: .45rem; }
 .periodo-rango select { width: auto; min-width: 8.5rem; padding: .45rem .7rem; }
 .periodo-rango .sel-anio { min-width: 6rem; }
+.boton-excel { margin-left: auto; white-space: nowrap; }
+.boton-excel:disabled { opacity: .75; cursor: progress; }
 .periodo-ayuda { margin: 0; color: var(--suave); font-size: .85rem; }
 .periodo-vista { display: grid; gap: .75rem; }
 .periodo-vista[hidden], .graficas[hidden] { display: none; }
@@ -177,6 +179,7 @@
   .solo-angosto { display: inline; }
   .chip-mes { padding: .45rem .7rem; font-size: .85rem; }
   .periodo-rango select { min-width: 7.5rem; }
+  .boton-excel { margin-left: 0; width: 100%; }
   .segmento { padding: .6rem .7rem; font-size: .88rem; }
   .rep-cabecera h1 { font-size: 1.6rem; }
   .dialogo-informe, .dialogo-chu { width: 100vw; max-height: 92dvh; }

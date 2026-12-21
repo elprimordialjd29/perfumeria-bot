@@ -74,7 +74,8 @@ export function informeBonito(h, texto) {
       continue;
     }
     // Fila «etiqueta: valor»
-    const fila = linea.match(/^(\s*)([^:]{1,48}?):\s+(.+)$/);
+    // Si toda la línea viene en cursiva/negrita (_…_ o *…*), se quita esa envoltura antes de partirla
+    const fila = linea.replace(/^(\s*)([*_])([^*_]+)\2\s*$/, '$1$3').match(/^(\s*)([^:]{1,48}?):\s+(.+)$/);
     if (fila && !/https?$/i.test(fila[2])) {
       if (!lista) { lista = h('dl', { class: 'filas' }); bloque.append(lista); }
       lista.append(h('div', { class: fila[1].length ? 'fila sub' : 'fila' },
