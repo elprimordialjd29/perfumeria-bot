@@ -52,7 +52,7 @@ function crearTrabajo(titulo) {
       avisar();
     } },
     terminar: { value(resultado) {
-      const texto = typeof resultado === 'string' ? resultado : resultado?.texto || '';
+      const texto = typeof resultado === 'string' ? resultado : resultado?.texto || (resultado?.partes || []).join('\n');
       const ok = /^\s*✅/.test(texto);
       const u = actual(); if (u) { u.estado = ok ? 'hecho' : 'error'; u.fin = Date.now(); }
       t.listo = true; t.ok = ok; t.resultado = resultado; t.fin = Date.now();
@@ -310,7 +310,24 @@ async function respuestaBriefing() {
   }
 }
 
+/** Nombre de producto para decirlo en voz alta: «ENVASE SINGLER COLOR 30ML» → «envase singler color 30 mililitros». */
+function nombreHablado(n) {
+  return String(n || '').toLowerCase()
+    .replace(/(\d+)\s?ml\b/g, '$1 mililitros').replace(/(\d+)\s?(gr|g)\b/g, '$1 gramos')
+    .replace(/\s+/g, ' ').trim();
+}
+
+/** «3 envase singler color a 120 mil cada uno» · «200 gramos de 9pm» */
+function itemHablado(i) {
+  const nombre = nombreHablado(i.producto);
+  const m = /gram/i.test(i.medida || '') ? 'gramos' : /mili/i.test(i.medida || '') ? 'mililitros' : '';
+  if (m) return `${i.cantidad.toLocaleString('es-CO')} ${m} de ${nombre}`;
+  const cada = i.cantidad > 1 && i.total ? ` a ${pesosHablados(Math.round(i.total / i.cantidad))} cada uno` : '';
+  return `${i.cantidad} ${nombre}${cada}`;
+}
+
 module.exports = {
+  nombreHablado, itemHablado,
   crearTrabajo, verTrabajo, pasosComoTexto, cadaTanto,
   paraVoz, pesosHablados, decisionHablada,
   pideBriefing, briefing, respuestaBriefing, actualizar,

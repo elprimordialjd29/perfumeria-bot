@@ -22,23 +22,61 @@ export function activarVoz(si) {
   avisar();
 }
 
-// La mejor voz en español: primero de Colombia o Latinoamérica, luego cualquiera en español
+// La mejor voz en español. iOS y macOS traen voces «de juguete» (Eddy, Rocko, Grandma…) que suenan mal:
+// se descartan. Se prefieren las voces naturales conocidas y las mejoradas/premium.
+const CLAVE_NOMBRE = 'chu_voz_nombre';
+const JUGUETE = /eddy|flo\b|grandma|grandpa|abuel|reed|rocko|sandy|shelley|albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|kathy|fred|ralph|novelty/i;
+const BUENAS = /paulina|m[oó]nica|marisol|ang[eé]lica|soledad|francisca|jorge|juan|diego|carlos|isabela|helena|laura|sabina|dalia|salom[eé]|gonzalo|google/i;
 let voz = null;
-function elegirVoz() {
-  if (!puede) return null;
-  const voces = speechSynthesis.getVoices().filter((v) => /^es\b|^es[-_]/i.test(v.lang));
+export function vocesEspanol() {
+  if (!puede) return [];
   const orden = ['es-CO', 'es-MX', 'es-US', 'es-419', 'es-AR', 'es-ES'];
   const puntaje = (v) => {
     const i = orden.findIndex((l) => v.lang.replace('_', '-').toLowerCase() === l.toLowerCase());
-    // Las voces «naturales»/«premium» suenan mejor
-    return (i < 0 ? 10 : i) - (/natural|premium|enhanced|mejorad|google/i.test(v.name) ? 5 : 0) - (v.localService ? 0 : 1);
+    return (i < 0 ? 8 : i)
+      - (/premium|enhanced|mejorad|natural|neural/i.test(v.name) ? 20 : 0)
+      - (BUENAS.test(v.name) ? 10 : 0)
+      - (v.localService ? 0 : 1);
   };
-  voz = voces.sort((a, b) => puntaje(a) - puntaje(b))[0] || null;
+  return speechSynthesis.getVoices()
+    .filter((v) => /^es\b|^es[-_]/i.test(v.lang) && !JUGUETE.test(v.name))
+    .sort((a, b) => puntaje(a) - puntaje(b));
+}
+function elegirVoz() {
+  const voces = vocesEspanol();
+  let guardada = null;
+  try { guardada = localStorage.getItem(CLAVE_NOMBRE); } catch { /* nada */ }
+  voz = voces.find((v) => v.name === guardada) || voces[0] || null;
   return voz;
 }
 if (puede) {
   elegirVoz();
   speechSynthesis.addEventListener?.('voiceschanged', elegirVoz);
+}
+export const nombreVoz = () => voz?.name || '';
+/** Pasa a la siguiente voz en español (botón «Cambiar voz») y la recuerda. */
+export function siguienteVoz() {
+  const voces = vocesEspanol();
+  if (!voces.length) return '';
+  const i = voces.findIndex((v) => v.name === voz?.name);
+  voz = voces[(i + 1) % voces.length];
+  try { localStorage.setItem(CLAVE_NOMBRE, voz.name); } catch { /* nada */ }
+  return voz.name;
+}
+
+/**
+ * iPhone y Safari solo dejan hablar si la primera frase sale de un toque. Se llama
+ * dentro del toque (abrir el chat, el micrófono) para que después Chu pueda hablar solo.
+ */
+let desbloqueada = false;
+export function desbloquearVoz() {
+  if (!puede || desbloqueada) return;
+  try {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+    desbloqueada = true;
+  } catch { /* nada */ }
 }
 
 /** Corta en frases de menos de ~180 letras (Chrome corta las frases muy largas). */
@@ -76,7 +114,7 @@ export function hablar(texto) {
       const u = new SpeechSynthesisUtterance(partes[i++]);
       u.lang = voz?.lang || 'es-CO';
       try { if (voz) u.voice = voz; } catch { /* voz no válida: usa la del idioma */ }
-      u.rate = 1.04; u.pitch = 1;
+      u.rate = 1; u.pitch = 1;
       // Si el navegador nunca avisa que terminó, se sigue igual
       const reserva = setTimeout(siguiente, 2500 + u.text.length * 90);
       u.onend = () => { clearTimeout(reserva); siguiente(); };

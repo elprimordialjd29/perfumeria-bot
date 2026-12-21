@@ -420,7 +420,16 @@ async function decidir(id, decision, { esAdmin = true, progreso = null, medio = 
     for (const f of fallos) l.push(`• ${f.item.detalle} (${pesos(f.item.valor)}): ${f.motivo}`);
     if (fallos.some(f => f.revisar)) l.push('', '_Revisa en VectorPOS → Gastos antes de repetirlo, para no duplicarlo._');
   }
-  return l.join('\n');
+  const texto = l.join('\n');
+  if (!hechos.length) return texto;
+  // Lo que Chu dice: «Listo. Se ingresó el gasto de bolsas para la basura por 35 mil pesos.»
+  const { pesosHablados } = require('./asistente');
+  const totalHecho = hechos.reduce((a, h) => a + (Number(h.fila.valor) || 0), 0);
+  let voz = hechos.length === 1
+    ? `Listo. Se ingresó el gasto de ${String(hechos[0].fila.detalle).toLowerCase()} por ${pesosHablados(hechos[0].fila.valor)}.`
+    : `Listo. Se ingresaron ${hechos.length} gastos: ${hechos.map(h => String(h.fila.detalle).toLowerCase()).join(', ')}. Total: ${pesosHablados(totalHecho)}.`;
+  if (fallos.length) voz += ` Pero ${fallos.length === 1 ? 'uno no quedó' : `${fallos.length} no quedaron`}: revísalo en la pantalla.`;
+  return { tipo: 'mensajes', partes: [texto], texto, voz };
 }
 
 module.exports = { pareceGasto, prepararGasto, decidir, conocimiento, interpretar, _pendientes: pendientes,

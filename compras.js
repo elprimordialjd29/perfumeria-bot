@@ -146,7 +146,9 @@ ${ejemplos || '(nada aún)'}
 Reglas:
 - producto: copia el NOMBRE EXACTO del catálogo. Si no está, escribe lo que dijo el dueño tal cual.
 - cantidad en la MEDIDA del producto: Gramos → gramos (1 kilo = 1000); Mililitros → ml (1 galón = 3785, 1 litro = 1000); Unidad → unidades.
-- total: lo que costó ESA línea en pesos. Si solo dijo el total de toda la factura, pon 0 en cada línea y el total en total_factura.
+- total: lo que costó ESA línea en pesos. Si dice el precio POR UNIDAD («3 cajas a 120 mil cada una», «por 120 la unidad», «a 120 c/u»), total = cantidad × precio de una. Si el precio que dice es muy pequeño para ser pesos (ej. «120») y el costo del catálogo es de miles, entiende miles («120» = 120000 si el costo es ~120000; = 1200 si el costo es ~1200): usa el costo del catálogo para decidir.
+- Si solo dijo el total de toda la factura, pon 0 en cada línea y el total en total_factura.
+- «chas», «cajitas», «paquetes» son unidades: cuenta cuántas dijo.
 - total_factura: el total que dijo para toda la compra, o 0 si no lo dijo.
 - proveedor: como lo dijo (usa el nombre de la lista de proveedores si se parece). Si no lo dice, «${PROVEEDOR_GENERICO}».
 - factura: el número de factura si lo dice; si no, "".
@@ -240,13 +242,20 @@ async function prepararCompra(texto, { esAdmin = true } = {}) {
   return confirmacion(id, p);
 }
 
+const medioHablado = m => ({ Efectivo: 'en efectivo', Tarjeta: 'por transferencia', Credito: 'a crédito' }[m] || '');
+/** «3 envase singler color a 120 mil cada uno y 200 gramos de 9pm» (hasta 3 productos; si son más, «5 productos») */
+function queSeCompro(p) {
+  const { itemHablado } = require('./asistente');
+  if (p.items.length > 3) return `${p.items.length} productos`;
+  const partes = p.items.map(itemHablado);
+  return partes.length > 1 ? `${partes.slice(0, -1).join(', ')} y ${partes.at(-1)}` : partes[0];
+}
+
 /** Resumen con botones, y lo que Chu dice en voz alta. */
 function confirmacion(id, p) {
   const { pesosHablados } = require('./asistente');
   const total = p.items.reduce((a, i) => a + i.total, 0);
-  const medio = { Efectivo: 'en efectivo', Tarjeta: 'por transferencia', Credito: 'a crédito' }[p.medio] || '';
-  const que = p.items.length === 1 ? p.items[0].producto : `${p.items.length} productos`;
-  const voz = `Voy a registrar la compra a ${p.proveedor}: ${que}, por ${pesosHablados(total)}, ${medio}. ¿La registro?`;
+  const voz = `Voy a registrar la compra de ${queSeCompro(p)}. Total: ${pesosHablados(total)}, a ${p.proveedor.toLowerCase()}, ${medioHablado(p.medio)}. ¿La registro?`;
   return { tipo: 'confirmar', texto: resumen(p), acciones: acciones(id, p), voz };
 }
 
@@ -391,10 +400,14 @@ async function decidirCompra(id, p, decision, { progreso = null, medio = null } 
     if (r.fila) {
       P.paso(`Quedó registrada: factura ${r.fila[0]} — ${pesos(numeroCO(r.fila[2]))}`);
       await aprender(p.texto, p);
-      return [`✅ *Compra registrada en VectorPOS*`, '', `Factura ${r.fila[0]} · ${r.fila[1]} · ${pesos(numeroCO(r.fila[2]))} · ${r.fila[4]} · ${r.fila[5]} ${r.fila[6] || ''}`,
+      const { pesosHablados } = require('./asistente');
+      const texto = [`✅ *Compra registrada en VectorPOS*`, '', `Factura ${r.fila[0]} · ${r.fila[1]} · ${pesos(numeroCO(r.fila[2]))} · ${r.fila[4]} · ${r.fila[5]} ${r.fila[6] || ''}`,
+        ...p.items.map(i => `• ${i.producto} — ${cant(i.cantidad, i.medida)} · ${pesos(i.total)}`),
         `${p.items.length} producto${p.items.length > 1 ? 's' : ''} sumado${p.items.length > 1 ? 's' : ''} al inventario.`,
         ...(normal(r.proveedor) !== normal(p.proveedor) ? [`_Proveedor en VectorPOS: ${r.proveedor} (no encontré «${p.proveedor}»)._`] : []),
         '', '🧠 _Aprendido para la próxima._'].join('\n');
+      const voz = `Listo. Se ingresó la compra de ${queSeCompro(p)}. Total: ${pesosHablados(numeroCO(r.fila[2]) || total)}. Ya quedó sumado al inventario.`;
+      return { tipo: 'mensajes', partes: [texto], texto, voz };
     }
     return `❌ No encontré la factura ${p.factura} en VectorPOS después de guardarla${r.error || r.avisos.length ? `: ${r.error || r.avisos.join(' · ')}` : '.'}\n_Revisa VectorPOS → Compras antes de repetirla, para no duplicarla (total ${pesos(total)})._`;
   } catch (e) {

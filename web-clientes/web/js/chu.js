@@ -5,7 +5,7 @@
 //  • Al registrar en VectorPOS se ve un cuadro con cada paso, en vivo.
 //  • Nada se guarda sin confirmar: con el botón o diciendo «sí, regístralo».
 import { pedirBot, informeBonito } from './chu-api.js';
-import { hablar, callar, vozActiva, activarVoz, vozDisponible, alCambiarVoz, textoParaVoz } from './voz.js';
+import { hablar, callar, vozActiva, activarVoz, vozDisponible, alCambiarVoz, textoParaVoz, desbloquearVoz, siguienteVoz, vocesEspanol } from './voz.js';
 import { pedirAlertas, tarjetaAlertas } from './alertas.js';
 
 const SUGERENCIAS = ['¿Cómo voy?', '¿Qué me falta comprar?', 'Registra un gasto', 'Registra una compra', '¿Quién vendió más este mes?'];
@@ -24,6 +24,7 @@ function tipoGrabacion() {
 
 const ICONO_MIC = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const ICONO_VOZ = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="ondas" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="tachado" d="M16 9l5 6M21 9l-5 6"/></svg>';
+const ICONO_CAMBIAR_VOZ = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18M8 7v10M4 10v4M16 7v10M20 10v4"/></svg>';
 const ICONO_CONVERSAR = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 13v-1a8 8 0 0 1 16 0v1"/><rect x="3" y="13" width="4" height="7" rx="2"/><rect x="17" y="13" width="4" height="7" rx="2"/></svg>';
 
 export function montarChu(h, contenedor) {
@@ -38,6 +39,8 @@ export function montarChu(h, contenedor) {
 
   const botonVoz = h('button', { type: 'button', class: 'icono-chu', 'aria-pressed': String(vozActiva()), title: 'Respuestas habladas', 'aria-label': 'Respuestas habladas', hidden: !vozDisponible() });
   botonVoz.innerHTML = ICONO_VOZ;
+  const botonCambiarVoz = h('button', { type: 'button', class: 'icono-chu', title: 'Cambiar la voz de Chu', 'aria-label': 'Cambiar la voz de Chu', hidden: !vozDisponible() });
+  botonCambiarVoz.innerHTML = ICONO_CAMBIAR_VOZ;
   const botonConversar = h('button', { type: 'button', class: 'icono-chu conversar', 'aria-pressed': 'false', title: 'Conversar sin tocar (manos libres)' });
   botonConversar.innerHTML = ICONO_CONVERSAR;
   botonConversar.append(h('span', {}, 'Conversar'));
@@ -47,7 +50,7 @@ export function montarChu(h, contenedor) {
       h('div', { class: 'chu-titulo' },
         h('span', { class: 'orbe grande', 'aria-hidden': 'true' }),
         h('div', {}, h('h2', { id: 'titulo-chu' }, 'Chu'), h('p', { class: 'chu-sub' }, 'Tu asistente de la perfumería. Pregunta o dile qué registrar.'))),
-      h('div', { class: 'chu-botones' }, botonConversar, botonVoz,
+      h('div', { class: 'chu-botones' }, botonConversar, botonCambiarVoz, botonVoz,
         h('button', { type: 'button', class: 'secundario chico', onclick: () => dialogo.close() }, 'Cerrar'))),
     h('div', { class: 'chat-cuerpo' }, lista, chips),
     estado, form);
@@ -66,7 +69,16 @@ export function montarChu(h, contenedor) {
     if (hablando) { fase('hablando'); estado.textContent = 'Chu está hablando… (toca 🔊 para callarlo)'; }
     else if (dialogo.dataset.fase === 'hablando') { fase(''); if (!ocupado && !grabando) estado.textContent = ''; }
   });
-  botonVoz.addEventListener('click', () => activarVoz(!vozActiva()));
+  botonVoz.addEventListener('click', () => { desbloquearVoz(); activarVoz(!vozActiva()); });
+  // Prueba otra voz en español y la recuerda (cada equipo trae voces distintas)
+  botonCambiarVoz.addEventListener('click', () => {
+    desbloquearVoz();
+    const nombre = siguienteVoz();
+    if (!vocesEspanol().length) { estado.textContent = 'Este equipo no tiene voces en español.'; return; }
+    if (!vozActiva()) activarVoz(true);
+    estado.textContent = `Voz: ${nombre}`;
+    hablar('Hola, soy Chu. ¿Te gusta cómo sueno?');
+  });
 
   const burbuja = (quien, ...hijos) => {
     const li = h('li', { class: `msg ${quien}` }, ...hijos);
@@ -203,6 +215,14 @@ export function montarChu(h, contenedor) {
 
   // ── Hablar: el micrófono se cierra solo cuando dejas de hablar ──
   let grabando = false, flujo = null, audioCtx = null, cortar = null;
+  /** iPhone solo deja usar el audio si se enciende dentro de un toque: se llama en cada botón. */
+  function despertarAudio() {
+    desbloquearVoz();
+    try {
+      audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+    } catch { audioCtx = null; }
+  }
   const tipo = tipoGrabacion();
   const puedeGrabar = tipo !== null && !!navigator.mediaDevices?.getUserMedia;
   if (!puedeGrabar) { mic.hidden = true; botonConversar.hidden = true; }
@@ -242,7 +262,7 @@ export function montarChu(h, contenedor) {
     let analizador = null, fuente = null;
     try {
       audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      if (audioCtx.state !== 'running') await Promise.race([audioCtx.resume(), esperar(400)]);
       fuente = audioCtx.createMediaStreamSource(flujo);
       analizador = audioCtx.createAnalyser();
       analizador.fftSize = 1024;
@@ -251,7 +271,7 @@ export function montarChu(h, contenedor) {
     const muestras = new Float32Array(1024);
 
     const inicio = Date.now();
-    let piso = null, hablo = false, ultimaVoz = 0, sobre = 0, motivo = null;
+    let piso = null, hablo = false, ultimaVoz = 0, sobre = 0, motivo = null, maximo = 0;
     await new Promise((listo) => {
       cortar = (m) => { motivo = m; listo(); };
       const tic = () => {
@@ -261,6 +281,9 @@ export function montarChu(h, contenedor) {
           analizador.getFloatTimeDomainData(muestras);
           let s = 0; for (const v of muestras) s += v * v;
           const nivel = Math.sqrt(s / muestras.length);
+          maximo = Math.max(maximo, nivel);
+          // Si en 1,5 s el medidor no marca nada, está dormido (pasa en iPhone): se graba hasta que toques
+          if (ahora - inicio > 1500 && maximo < 1e-5) { analizador = null; return tic(); }
           if (piso == null) piso = nivel;
           const umbral = Math.max(0.012, piso * 2.6);
           if (nivel > umbral) { sobre += 60; if (sobre >= 180) { hablo = true; ultimaVoz = ahora; } }
@@ -269,8 +292,10 @@ export function montarChu(h, contenedor) {
           if (hablo && ahora - ultimaVoz > SILENCIO_MS) return cortar('pausa');
           if (!hablo && auto && ahora - inicio > ESPERA_VOZ_MS) return cortar('silencio');
         }
-        estado.textContent = hablo ? `🔴 Te escucho… ${seg}s` : `🎙️ Habla cuando quieras… ${seg}s${analizador ? '' : ' — toca el micrófono para enviar'}`;
-        if (seg >= MAX_SEG) return cortar('largo');
+        estado.textContent = analizador
+          ? (hablo ? `🔴 Te escucho… ${seg}s` : `🎙️ Habla cuando quieras… ${seg}s`)
+          : `🔴 Grabando ${seg}s — habla y toca el micrófono 🎤 para enviar`;
+        if (seg >= MAX_SEG || (!analizador && auto && seg >= 30)) return cortar('largo');
         setTimeout(tic, 60);
       };
       tic();
@@ -279,6 +304,7 @@ export function montarChu(h, contenedor) {
     try { fuente?.disconnect(); } catch { /* nada */ }
     rec.stop();
     await terminado;
+    soltarMicrofono(); // con el micrófono abierto, el iPhone pone la voz de Chu en el auricular (suena feo y bajito)
     grabando = false;
     mic.classList.remove('grabando'); mic.setAttribute('aria-label', 'Hablar'); mic.title = 'Hablar';
     mic.style.removeProperty('--nivel');
@@ -286,7 +312,8 @@ export function montarChu(h, contenedor) {
     fase(''); estado.textContent = '';
     const blob = new Blob(trozos, { type: rec.mimeType || tipo || 'audio/webm' });
     // Si se tocó el micrófono se manda aunque el medidor no haya notado la voz
-    return { blob, hablo: hablo || motivo === 'toque', motivo };
+    // Sin medidor no se sabe si habló: se manda (Whisper dirá si no hubo nada)
+    return { blob, hablo: hablo || motivo === 'toque' || (!analizador && motivo === 'largo'), motivo };
   }
 
   async function enviarAudio(blob) {
@@ -340,12 +367,13 @@ export function montarChu(h, contenedor) {
     if (grabando) cortar?.('cancelado');
     if (aviso) estado.textContent = aviso;
   }
-  botonConversar.addEventListener('click', () => (conversando ? pararConversacion() : empezarConversacion()));
-  mic.addEventListener('click', () => (grabando ? cortar?.('toque') : turno(false)));
+  botonConversar.addEventListener('click', () => { despertarAudio(); conversando ? pararConversacion() : empezarConversacion(); });
+  mic.addEventListener('click', () => { despertarAudio(); grabando ? cortar?.('toque') : turno(false); });
 
   // ── Abrir: saluda con cómo vas (metas, lo que se acaba, lo más vendido) ──
   let saludado = false;
   async function abrir() {
+    despertarAudio();
     dialogo.showModal();
     entrada.focus();
     if (saludado || lista.children.length) return;
