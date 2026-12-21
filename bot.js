@@ -55,8 +55,9 @@ setInterval(() => {
 const errores = [];
 // IA: basta con Groq (gratis) o con Claude (de pago)
 if (!process.env.GROQ_API_KEY && !process.env.ANTHROPIC_API_KEY) errores.push('GROQ_API_KEY (gratis) o ANTHROPIC_API_KEY');
-if (!process.env.SUPABASE_URL)       errores.push('SUPABASE_URL');
-if (!process.env.SUPABASE_KEY)       errores.push('SUPABASE_KEY');
+// Base de datos: tu PostgreSQL (DATABASE_URL) o, si no hay, Supabase
+if (!process.env.DATABASE_URL && !process.env.SUPABASE_URL) errores.push('DATABASE_URL (o SUPABASE_URL)');
+if (!process.env.DATABASE_URL && process.env.SUPABASE_URL && !process.env.SUPABASE_KEY) errores.push('SUPABASE_KEY');
 if (!process.env.VECTORPOS_USER)     errores.push('VECTORPOS_USER');
 if (!process.env.VECTORPOS_PASS)     errores.push('VECTORPOS_PASS');
 if (!process.env.TELEGRAM_TOKEN)     errores.push('TELEGRAM_TOKEN');
