@@ -3,7 +3,7 @@ const Groq = require('groq-sdk');
 const memoria = require('./memoria');
 
 const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
-const MODELO_VOZ = process.env.VOZ_MODELO || 'whisper-large-v3-turbo';
+let MODELO_VOZ = process.env.VOZ_MODELO || 'whisper-large-v3-turbo';
 const MAX_SEGUNDOS = 180;
 const MAX_BYTES = 20 * 1024 * 1024; // límite de descarga de bots de Telegram
 
@@ -21,16 +21,25 @@ async function descargar(bot, fileId) {
   return Buffer.concat(partes);
 }
 
-async function transcribir(buffer, nombre = 'voz.ogg') {
+async function transcribir(buffer, nombre = 'voz.ogg', reintento = false) {
   const vocab = await memoria.vocabulario().catch(() => '');
-  const r = await groq.audio.transcriptions.create({
-    file: await Groq.toFile(buffer, nombre),
-    model: MODELO_VOZ,
-    language: 'es',
-    prompt: vocab, // ayuda a escribir bien nombres de productos y personas
-    temperature: 0,
-  });
-  return (r.text || '').trim();
+  try {
+    const r = await groq.audio.transcriptions.create({
+      file: await Groq.toFile(buffer, nombre),
+      model: MODELO_VOZ,
+      language: 'es',
+      prompt: vocab.slice(0, 800), // ayuda a escribir bien nombres de productos y personas
+      temperature: 0,
+    });
+    return (r.text || '').trim();
+  } catch (e) {
+    // Modelo de voz que ya no existe: tomo uno de la lista real de Groq
+    if (e?.status === 404 && !reintento) {
+      const l = await require('./ia').modelosDisponibles(true).catch(() => null);
+      if (l?.voz.length && l.voz[0] !== MODELO_VOZ) { MODELO_VOZ = l.voz[0]; return transcribir(buffer, nombre, true); }
+    }
+    throw e;
+  }
 }
 
 /**

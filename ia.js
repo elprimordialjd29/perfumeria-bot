@@ -8,7 +8,8 @@
 const Groq = require('groq-sdk');
 
 const CLAUDE_MODELO = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
-const GROQ_MODELOS = (process.env.GROQ_MODELOS ||
+// Lista inicial; si Groq dice que un modelo no existe, el bot pide la lista real a Groq
+let GROQ_MODELOS = (process.env.GROQ_MODELOS ||
   'llama-3.3-70b-versatile,meta-llama/llama-4-scout-17b-16e-instruct,llama-3.1-8b-instant')
   .split(',').map(s => s.trim()).filter(Boolean);
 
@@ -34,6 +35,34 @@ const TOKENS_GROQ = { low: 1024, medium: 3000, high: 4000 };
 // Modelos de Groq que llegaron a su límite gratis: no se reintentan hasta que pase el tiempo
 const enPausa = new Map();
 
+// Orden de preferencia para elegir entre los modelos que tenga la cuenta de Groq
+const PREFERENCIA = [/gpt-oss-120b/, /llama-4-maverick/, /llama-3\.3-70b/, /kimi-k2/, /qwen3?-32b/,
+  /llama-4-scout/, /gpt-oss-20b/, /8b-instant|8b/];
+const NO_CHAT = /whisper|tts|orpheus|guard|playai|distil|compound|safeguard/i;
+
+let listaReal = null;      // { at, chat: [...], voz: [...] }
+async function modelosDisponibles(forzar = false) {
+  if (!groq) return null;
+  if (!forzar && listaReal && Date.now() - listaReal.at < 3600_000) return listaReal;
+  const r = await groq.models.list();
+  const ids = (r.data || []).filter(m => m.active !== false).map(m => m.id);
+  const rango = id => { const i = PREFERENCIA.findIndex(re => re.test(id)); return i < 0 ? 99 : i; };
+  const chat = ids.filter(id => !NO_CHAT.test(id)).sort((a, b) => rango(a) - rango(b));
+  const voz = ids.filter(id => /whisper/i.test(id)).sort((a, b) => (/turbo/.test(b) ? 1 : 0) - (/turbo/.test(a) ? 1 : 0));
+  listaReal = { at: Date.now(), chat, voz };
+  console.log(`🧠 Groq: modelos de chat disponibles: ${chat.join(', ') || '(ninguno)'} · voz: ${voz.join(', ') || '(ninguno)'}`);
+  return listaReal;
+}
+
+// Si un modelo no existe, cambia la lista por los que la cuenta sí tiene
+async function corregirModelos() {
+  try {
+    const l = await modelosDisponibles(true);
+    if (l?.chat.length) { GROQ_MODELOS = l.chat.slice(0, 4); return true; }
+  } catch (e) { console.error('⚠️ No pude leer la lista de modelos de Groq:', e?.message); }
+  return false;
+}
+
 async function preguntarGroq({ system, messages, esfuerzo }) {
   if (!groq) throw new SinIA('Falta GROQ_API_KEY');
   const sistema = textoSistema(system);
@@ -41,7 +70,19 @@ async function preguntarGroq({ system, messages, esfuerzo }) {
     ...(sistema ? [{ role: 'system', content: sistema }] : []),
     ...messages.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content : textoSistema(m.content) })),
   ];
-  let ultimoError;
+  for (let vuelta = 0; vuelta < 2; vuelta++) {
+    const { texto, ultimoError, noExiste } = await recorrerModelos(mensajes, esfuerzo);
+    if (texto) return texto;
+    // Todos los modelos de la lista dieron 404: pido la lista real y pruebo una vez más
+    if (vuelta === 0 && noExiste && await corregirModelos()) continue;
+    const err = new Error(ultimoError?.status === 429 ? 'LIMITE_GRATIS' : (ultimoError?.message || 'Groq sin respuesta'));
+    err.status = ultimoError?.status;
+    throw err;
+  }
+}
+
+async function recorrerModelos(mensajes, esfuerzo) {
+  let ultimoError, noExiste = true;
   for (const modelo of GROQ_MODELOS) {
     if ((enPausa.get(modelo) || 0) > Date.now()) continue;
     try {
@@ -51,10 +92,12 @@ async function preguntarGroq({ system, messages, esfuerzo }) {
         max_tokens: TOKENS_GROQ[esfuerzo] || 1024,
         temperature: 0.4,
       });
-      const texto = r.choices[0]?.message?.content?.trim();
-      if (texto) return texto;
+      const texto = r.choices[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      if (texto) return { texto };
+      noExiste = false;
     } catch (e) {
       ultimoError = e;
+      if (e?.status !== 404) noExiste = false;
       if (e?.status === 429) {
         // Límite gratis alcanzado: Groq dice cuánto esperar (retry-after, en segundos)
         const espera = parseInt(e.headers?.['retry-after'], 10);
@@ -65,9 +108,7 @@ async function preguntarGroq({ system, messages, esfuerzo }) {
       }
     }
   }
-  const err = new Error(ultimoError?.status === 429 ? 'LIMITE_GRATIS' : (ultimoError?.message || 'Groq sin respuesta'));
-  err.status = ultimoError?.status;
-  throw err;
+  return { ultimoError, noExiste: noExiste && !!ultimoError };
 }
 
 async function preguntarClaude({ system, messages, esfuerzo, maxTokens, formato }) {
@@ -108,4 +149,4 @@ async function preguntar({ system, messages, esfuerzo = 'low', maxTokens = 4000,
   return formato ? JSON.parse(texto.replace(/^```(?:json)?\s*|\s*```$/g, '')) : texto;
 }
 
-module.exports = { preguntar, MODELO, RechazoIA, SinIA, usaClaude: !!claude };
+module.exports = { preguntar, modelosDisponibles, MODELO, RechazoIA, SinIA, usaClaude: !!claude };

@@ -408,6 +408,7 @@ async function iniciar() {
   console.log('───────────────────────────────────');
   console.log(`📱 Telegram: ${USE_WEBHOOK ? 'WEBHOOK' : 'POLLING'}`);
   console.log(`🧠 IA: ${require('./ia').MODELO} + Groq (respaldo y voz: ${process.env.GROQ_API_KEY ? 'sí' : 'falta GROQ_API_KEY'})`);
+  require('./ia').modelosDisponibles().catch(e => console.error('⚠️ Groq: no pude listar modelos:', e?.status || '', e?.message));
   console.log('🗄️  DB: Supabase');
   console.log('💻 POS: VectorPOS');
   console.log(`👤 Admin ID: ${ADMIN_ID}`);
