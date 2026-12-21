@@ -580,7 +580,8 @@ async function postIniciar() {
         if (hecha === process.env.EXPLORAR) return;
         await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
         const exp = require('./explorar-pos');
-        if (/caja/i.test(process.env.EXPLORAR)) await exp.correrCaja();
+        if (/form/i.test(process.env.EXPLORAR)) await exp.correrFormularios();
+        else if (/caja/i.test(process.env.EXPLORAR)) await exp.correrCaja();
         else {
           const mapa = await exp.correr();
           await db.guardarConfig('mapa_vectorpos', JSON.stringify(mapa)).catch(e => console.error('🧭 guardar mapa:', e.message));

@@ -9,7 +9,7 @@ const SECCIONES = [
   ['resumen', 'Resumen'],
   ['ventas', 'Ventas'],
   ['inventario', 'Inventario'],
-  ['caja', 'Caja y gastos'],
+  ['caja', 'Gastos y caja'],
 ];
 const INFORMES = {
   ventas: [
@@ -74,7 +74,7 @@ export async function vistaReportes(h, avisar) {
   // ── Secciones ──
   for (const [clave, nombre] of SECCIONES) {
     pestanas.append(h('button', { type: 'button', role: 'tab', id: `tab-${clave}`, 'aria-controls': `panel-${clave}`, class: 'segmento',
-      onclick: () => elegir(clave) }, nombre));
+      onclick: () => elegir(clave) }, clave === 'caja' ? ['Gastos', h('span', { class: 'solo-ancho' }, ' y caja')] : nombre));
     paneles[clave] = h('section', { role: 'tabpanel', id: `panel-${clave}`, 'aria-labelledby': `tab-${clave}`, class: 'panel-seccion' });
   }
   pestanas.addEventListener('keydown', (ev) => {
@@ -93,6 +93,7 @@ export async function vistaReportes(h, avisar) {
       tab.tabIndex = k === clave ? 0 : -1;
       paneles[k].hidden = k !== clave;
     }
+    dibujarGraficas();
   }
 
   const tarjetasInformes = (lista) => h('div', { class: 'tarjetas-informe' }, lista.map(([op, nombre, desc]) =>
@@ -126,33 +127,50 @@ export async function vistaReportes(h, avisar) {
       detalle ? h('span', { class: 'kpi-detalle' }, detalle) : null, extra);
     const varTxt = `${m.variacionMismaFecha >= 0 ? '▲ +' : '▼ '}${m.variacionMismaFecha}%`;
     kpis.replaceChildren(
-      tile(`Mes de ${m.nombreMesActual}`, pesos(m.totalMes), `${m.pctMeta}% de ${pesos(m.metaMensual)} · a hoy debería ir en ${Math.round(ritmo)}%`,
-        h('div', { class: 'barra-meta', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Avance de la meta' },
-          h('span', { style: `width:${pct}%` }), h('i', { style: `left:${Math.min(100, ritmo)}%`, title: 'Donde debería ir hoy' })), 'principal'),
+      tile(`Mes de ${m.nombreMesActual}`, pesos(m.totalMes), `${m.pctMeta}% de la meta de ${pesos(m.metaMensual)} · a hoy debería ir en ${Math.round(ritmo)}%`,
+        [h('div', { class: 'barra-meta', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Avance de la meta' },
+          h('span', { style: `width:${pct}%` }), h('i', { style: `left:${Math.min(100, ritmo)}%`, title: 'Donde debería ir hoy' })),
+        h('p', { class: `comparacion ${m.variacionMismaFecha >= 0 ? 'bien' : 'alerta'}` },
+          h('strong', {}, varTxt), ` vs ${m.nombreMesAnt} a la misma fecha (${pesos(m.antMismaFecha)}) · ${m.nombreMesAnt} cerró en ${pesos(m.totalMesAnt)}`)], 'principal'),
       tile('Hoy', pesos(m.totalHoy), m.ticketsHoy ? `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}` : 'Caja abierta · se cuenta en vivo'),
       tile('Necesario por día', pesos(necesario), `${m.diasMes - m.diaActual + 1} días quedan, contando hoy`),
       tile('Proyección al cierre', pesos(m.proyeccion), m.proyeccion >= m.metaMensual ? '✓ Alcanza la meta' : `Faltarían ${pesos(m.metaMensual - m.proyeccion)}`,
         null, m.proyeccion >= m.metaMensual ? 'bien' : 'alerta'),
       tile('Ticket promedio', pesos(m.ticketPromedio), `${m.ticketsMes} ventas en el mes`),
-      tile(`vs ${m.nombreMesAnt} a la fecha`, varTxt, `${m.nombreMesAnt} iba en ${pesos(m.antMismaFecha)} · cerró en ${pesos(m.totalMesAnt)}`, null, m.variacionMismaFecha >= 0 ? 'bien' : 'alerta'),
     );
 
-    const dibujos = {
-      ventas: () => ventasPorDia(m),
-      comparativo: () => acumulado(m),
-      cajeros: () => barrasHorizontales((m.cajeros || []).map((c) => ({ nombre: c.cajero, valor: c.total, detalle: `${c.tickets} ventas · ticket ${pesos(c.tickets ? c.total / c.tickets : 0)}` })), { etiqueta: 'Ventas por cajero del mes' }),
-      pagos: () => barrasHorizontales([...(m.pagos || [])].sort((a, b) => b.valor - a.valor), { etiqueta: 'Medios de pago del mes' }),
-      horas: () => horasPico(m),
-      semana: () => diasSemana(m),
-    };
+    ultimo = m;
     for (const fig of [...graficasResumen.children, ...graficasVentas.children]) {
-      const id = fig.dataset.g;
-      const lienzo = fig.querySelector('.grafica-lienzo');
-      try { lienzo.replaceChildren(dibujos[id]()); } catch { lienzo.replaceChildren(h('p', { class: 'nada' }, 'Sin datos suficientes.')); }
-      const nota = (m.analisis?.[id] || '').split('\n').slice(1).join(' ').replace(/[*_]/g, '');
+      fig.dataset.w = '';
+      const nota = (m.analisis?.[fig.dataset.g] || '').split('\n').slice(1).join(' ').replace(/[*_]/g, '');
       fig.querySelector('.grafica-nota').textContent = nota;
     }
+    dibujarGraficas();
   }
+
+  // Las gráficas se dibujan al ancho real de la pantalla (letra legible en celular y computador)
+  let ultimo = null;
+  function dibujarGraficas() {
+    if (!ultimo) return;
+    const m = ultimo;
+    const dibujos = {
+      ventas: (W) => ventasPorDia(m, W),
+      comparativo: (W) => acumulado(m, W),
+      cajeros: (W) => barrasHorizontales((m.cajeros || []).map((c) => ({ nombre: c.cajero, valor: c.total, detalle: `${c.tickets} ventas · ticket ${pesos(c.tickets ? c.total / c.tickets : 0)}` })), { etiqueta: 'Ventas por cajero del mes' }, W),
+      pagos: (W) => barrasHorizontales([...(m.pagos || [])].sort((a, b) => b.valor - a.valor), { etiqueta: 'Medios de pago del mes' }, W),
+      horas: (W) => horasPico(m, W),
+      semana: (W) => diasSemana(m, W),
+    };
+    for (const fig of [...graficasResumen.children, ...graficasVentas.children]) {
+      const lienzo = fig.querySelector('.grafica-lienzo');
+      const W = Math.round(lienzo.clientWidth);
+      if (!W || fig.dataset.w === String(W)) continue; // oculta o ya dibujada a ese ancho
+      fig.dataset.w = String(W);
+      try { lienzo.replaceChildren(dibujos[fig.dataset.g](Math.max(300, W))); } catch { lienzo.replaceChildren(h('p', { class: 'nada' }, 'Sin datos suficientes.')); }
+    }
+  }
+  let tRedim = null;
+  window.addEventListener('resize', () => { clearTimeout(tRedim); tRedim = setTimeout(dibujarGraficas, 150); });
 
   function mostrarEstado(m, { actualizando = false, error = null } = {}) {
     const edad = m ? (m.guardadoEn ? (Date.now() - m.guardadoEn) / 1000 + (m.edadSeg || 0) : m.edadSeg) : null;

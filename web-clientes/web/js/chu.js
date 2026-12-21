@@ -16,7 +16,7 @@ function tipoGrabacion() {
 
 export function montarChu(h, contenedor) {
   const lista = h('ol', { class: 'chat', 'aria-live': 'polite' });
-  const entrada = h('input', { type: 'text', name: 'mensaje', placeholder: 'Escribe o toca el micrófono…', autocomplete: 'off', maxlength: '2000', 'aria-label': 'Mensaje para Chu' });
+  const entrada = h('input', { type: 'text', name: 'mensaje', placeholder: 'Escribe o habla…', autocomplete: 'off', maxlength: '2000', 'aria-label': 'Mensaje para Chu' });
   const estado = h('p', { class: 'chat-estado', role: 'status' });
   const mic = h('button', { type: 'button', class: 'mic', 'aria-label': 'Hablar', title: 'Hablar' });
   mic.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
@@ -31,8 +31,9 @@ export function montarChu(h, contenedor) {
     h('div', { class: 'chat-cuerpo' }, lista, chips),
     estado, form);
 
-  const fab = h('button', { type: 'button', class: 'fab-chu', onclick: () => { dialogo.showModal(); entrada.focus(); } },
-    h('span', { class: 'fab-punto', 'aria-hidden': 'true' }), 'Habla con Chu');
+  const fab = h('button', { type: 'button', class: 'fab-chu', 'aria-label': 'Habla con Chu', onclick: () => { dialogo.showModal(); entrada.focus(); } },
+    h('span', { class: 'fab-icono', 'aria-hidden': 'true' }), h('span', { class: 'fab-texto' }, 'Habla con Chu'));
+  fab.querySelector('.fab-icono').innerHTML = '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
   contenedor.append(fab, dialogo);
 
   const burbuja = (quien, ...hijos) => {

@@ -202,6 +202,88 @@ async function correrCaja() {
   log('Recorrido 2 terminado.');
 }
 
+/** Filas visibles de la tabla principal (solo lectura). */
+async function leerTabla(page, max = 25) {
+  return page.evaluate((max) => {
+    const vis = el => !!(el.offsetParent || el.getClientRects().length);
+    const t = [...document.querySelectorAll('table')].filter(vis).sort((a, b) => b.rows.length - a.rows.length)[0];
+    if (!t) return [];
+    return [...t.rows].slice(0, max).map(r => [...r.cells].map(c => (c.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 40)).join(' | '));
+  }, max);
+}
+
+/** Datos del elemento clicable con ese texto exacto (el más interno), sin hacer clic. */
+async function describirBoton(page, texto) {
+  return page.evaluate((t) => {
+    const vis = el => !!(el.offsetParent || el.getClientRects().length);
+    const c = [...document.querySelectorAll('a, button, input[type=button], input[type=submit], [onclick], [role=button], .btn')]
+      .filter(e => vis(e) && ((e.innerText || e.value || '').trim() === t));
+    const el = c[c.length - 1];
+    if (!el) return null;
+    return { tag: el.tagName, id: el.id || undefined, cls: (el.className || '').toString().slice(0, 60), href: el.getAttribute('href') || undefined,
+      onclick: (el.getAttribute('onclick') || '').slice(0, 160) || undefined, data: Object.keys(el.dataset || {}).join(',') || undefined };
+  }, texto);
+}
+async function clicExacto(page, texto) {
+  return page.evaluate((t) => {
+    const vis = el => !!(el.offsetParent || el.getClientRects().length);
+    const c = [...document.querySelectorAll('a, button, input[type=button], input[type=submit], [onclick], [role=button], .btn')]
+      .filter(e => vis(e) && ((e.innerText || e.value || '').trim() === t));
+    const el = c[c.length - 1];
+    if (!el) return false;
+    el.click();
+    return true;
+  }, texto);
+}
+
+/** Tercera vuelta: abrir (sin guardar) los formularios de gasto, compra e inventario. */
+async function correrFormularios() {
+  log('Recorrido 3 (solo lectura): formularios de gasto, compra e inventario…');
+  const { browser, page } = await monitor.crearSesionPOS();
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  browser.on('targetcreated', t => log('🔔 nueva pestaña/ventana:', t.url()));
+  try {
+    for (const [r, boton] of [['compras/gastos', 'Nuevo gasto'], ['movinv/registro', 'Crear registro'], ['compras/facturas', null], ['insumos/admin', null]]) {
+      try {
+        await page.goto(`${base}/index.php?r=${r}`, { waitUntil: 'networkidle2', timeout: 25000 });
+        await esperar(800);
+        log(`F3 ${r} filas:`, await leerTabla(page, r === 'insumos/admin' ? 40 : 30));
+        const botonesCrear = (await leerVisible(page)).botones.filter(b => /nuev|crear|registrar|agregar/i.test(b));
+        log(`F3 ${r} botones de crear:`, botonesCrear);
+        const objetivo = boton || botonesCrear[0];
+        if (!objetivo) continue;
+        log(`F3 ${r} botón «${objetivo}»:`, await describirBoton(page, objetivo));
+        if (!/gasto|compra/i.test(objetivo)) continue; // inventario y productos: solo se mira a dónde lleva
+        const antes = page.url();
+        await clicExacto(page, objetivo);
+        await esperar(3000);
+        log(`F3 ${r} tras abrir «${objetivo}» url=${page.url()}${page.url() !== antes ? ' (cambió)' : ''}:`, await leerVisible(page));
+        if (page.url() === antes) log(`F3 ${r} formularios:`, (await leerPantalla(page)).forms.map(f => ({ accion: f.accion, campos: f.campos.filter(c => c.n !== 'r' && c.n !== 'idSyA'), botones: f.botones })).filter(f => f.campos.length));
+      } catch (e) { log(`F3 ${r}: error ${e.message}`); }
+    }
+    // Caja (app): a dónde lleva cada botón de la barra, sin hacer clic
+    const app = await browser.newPage();
+    await app.setViewport({ width: 1366, height: 900 });
+    await monitor._loginApp(app, process.env.VECTORPOS_USER, process.env.VECTORPOS_PASS);
+    await app.goto('https://app.vectorpos.com.co/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    await esperar(2500);
+    for (const b of ['Vender', 'Compras', 'Gastos', 'Inventario', 'Caja', 'Terceros', 'Admin', 'Cambiar Modo Uso']) log(`F3 APP botón ${b}:`, await describirBoton(app, b));
+    // Abrir solo «Gastos» y «Compras» con el elemento correcto y leer lo que aparece
+    for (const b of ['Gastos', 'Compras', 'Inventario']) {
+      await app.goto('https://app.vectorpos.com.co/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+      await esperar(2000);
+      const ok = await clicExacto(app, b);
+      await esperar(3500);
+      const v = await leerVisible(app);
+      log(`F3 APP tras ${b} clic=${ok} url=${app.url()}:`, { titulos: v.titulos, campos: v.campos, botones: v.botones.filter(x => !/\$/.test(x)).slice(0, 60), tablas: v.tablas });
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido 3 terminado.');
+}
+
 async function correr() {
   log('Recorrido de solo lectura por VectorPOS…');
   const mapa = { fecha: new Date().toISOString(), sitios: [] };
@@ -225,4 +307,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correr, correrCaja, leerPantalla, leerVisible };
+module.exports = { correr, correrCaja, correrFormularios, leerPantalla, leerVisible };

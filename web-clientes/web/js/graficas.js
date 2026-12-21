@@ -68,7 +68,9 @@ function zona(attrs, titulo, valor, detalle) {
 function lienzo(ancho, alto, etiqueta) {
   return s('svg', { viewBox: `0 0 ${ancho} ${alto}`, class: 'svg-grafica', role: 'group', 'aria-label': etiqueta, preserveAspectRatio: 'xMidYMid meet' });
 }
-const texto = (x, y, t, a = {}) => s('text', { x, y, fill: C.texto, 'font-size': 11, ...a }, t);
+// Texto con un borde del color del fondo para que se lea aunque pase sobre una barra
+const texto = (x, y, t, a = {}) => s('text', { x, y, fill: C.texto, 'font-size': 12, stroke: C.fondo, 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round', ...a }, t);
+const altoPara = (W) => Math.round(Math.min(250, Math.max(190, W * 0.42)));
 
 /** Eje Y recesivo: 3 líneas de grilla con valores abreviados. */
 function ejeY(svg, max, x0, x1, y0, y1) {
@@ -79,13 +81,18 @@ function ejeY(svg, max, x0, x1, y0, y1) {
     if (i) svg.append(texto(x0 - 6, y + 4, pesosCorto(v), { 'text-anchor': 'end' }));
   }
 }
-const techo = (v) => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); return Math.ceil((v * 1.08) / p) * p; };
+// Tope «redondo» del eje: 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8 × potencia de 10
+const techo = (v) => {
+  if (v <= 0) return 1;
+  const x = v * 1.06, p = 10 ** Math.floor(Math.log10(x));
+  return ([1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((k) => k * p >= x) || 10) * p;
+};
 
 // ─────────────────────────────────────────────
 
 /** Ventas de los últimos 30 días contra la meta diaria. */
-export function ventasPorDia(m) {
-  const W = 640, H = 240, x0 = 56, x1 = W - 8, y0 = 16, y1 = H - 28;
+export function ventasPorDia(m, W = 560) {
+  const H = altoPara(W), x0 = 58, x1 = W - 8, y0 = 16, y1 = H - 28;
   const datos = m.ultimos30 || [];
   const max = techo(Math.max(m.metaDiaria * 1.15, ...datos.map((d) => d.total)));
   const svg = lienzo(W, H, `Ventas por día de los últimos 30 días frente a la meta diaria de ${pesos(m.metaDiaria)}`);
@@ -96,19 +103,19 @@ export function ventasPorDia(m) {
     const x = x0 + i * paso + 1, y = yDe(d.total);
     const esHoy = d.fecha === m.hoy;
     svg.append(s('path', { d: barraV(x, y, ancho, y1 - y), fill: esHoy ? C.fuerte : C.dato }));
-    if (i % 5 === 4 || esHoy) svg.append(texto(x + ancho / 2, H - 10, esHoy ? 'Hoy' : fechaCorta(d.fecha), { 'text-anchor': 'middle', fill: esHoy ? C.tinta : C.texto }));
+    if ((i % (W < 420 ? 7 : 5) === 4 && i < datos.length - 3) || esHoy) svg.append(texto(x + ancho / 2, H - 10, esHoy ? 'Hoy' : fechaCorta(d.fecha), { 'text-anchor': 'middle', fill: esHoy ? C.tinta : C.texto }));
   });
   const ym = yDe(m.metaDiaria);
   svg.append(s('line', { x1: x0, x2: x1, y1: ym, y2: ym, stroke: C.tinta, 'stroke-width': 1.5, 'stroke-dasharray': '5 4', opacity: .75 }));
-  svg.append(texto(x1, ym - 6, `Meta diaria ${pesosCorto(m.metaDiaria)}`, { 'text-anchor': 'end', fill: C.tinta }));
+  svg.append(texto(x0 + 4, ym - 7, `Meta diaria ${pesosCorto(m.metaDiaria)}`, { fill: C.tinta, 'font-weight': 600 }));
   datos.forEach((d, i) => svg.append(zona({ x: x0 + i * paso, y: y0, width: paso, height: y1 - y0 }, fechaLarga(d.fecha), pesos(d.total),
     d.fecha === m.hoy ? 'hoy, el día sigue abierto' : d.total >= m.metaDiaria ? 'llegó a la meta' : `faltaron ${pesos(m.metaDiaria - d.total)}`)));
   return svg;
 }
 
 /** Acumulado del mes vs mes anterior y la línea de la meta. */
-export function acumulado(m) {
-  const W = 640, H = 240, x0 = 56, x1 = W - 92, y0 = 16, y1 = H - 28;
+export function acumulado(m, W = 560) {
+  const H = altoPara(W), x0 = 58, x1 = W - 92, y0 = 16, y1 = H - 28;
   const dias = Math.max(m.diasMes, m.acumAnt?.length || 0);
   const max = techo(Math.max(m.metaMensual, ...(m.acumAnt || []), ...(m.acumActual || [])));
   const xDe = (d) => x0 + ((x1 - x0) * (d - 1)) / Math.max(1, dias - 1);
@@ -143,24 +150,25 @@ export function acumulado(m) {
 }
 
 /** Barras horizontales (cajeros, medios de pago). */
-export function barrasHorizontales(filas, { etiqueta, total }) {
-  const W = 640, alto = 34, H = Math.max(1, filas.length) * alto + 8, xNom = 120, x1 = W - 150;
+export function barrasHorizontales(filas, { etiqueta, total }, W = 560) {
+  const alto = 36, H = Math.max(1, filas.length) * alto + 8, xNom = Math.min(130, Math.round(W * 0.3)), x1 = W - 96;
+  const maxLetras = Math.max(6, Math.floor((xNom - 12) / 7));
   const max = Math.max(1, ...filas.map((f) => f.valor));
   const suma = total || filas.reduce((a, f) => a + f.valor, 0) || 1;
   const svg = lienzo(W, H, etiqueta);
   filas.forEach((f, i) => {
     const y = 4 + i * alto, w = ((x1 - xNom) * f.valor) / max;
-    svg.append(texto(xNom - 10, y + 20, f.nombre.length > 16 ? f.nombre.slice(0, 15) + '…' : f.nombre, { 'text-anchor': 'end', fill: C.tinta, 'font-size': 12 }));
+    svg.append(texto(xNom - 10, y + 20, f.nombre.length > maxLetras ? f.nombre.slice(0, maxLetras - 1) + '…' : f.nombre, { 'text-anchor': 'end', fill: C.tinta, 'font-size': 12 }));
     svg.append(s('path', { d: barraH(xNom, y + 6, w, alto - 14), fill: i === 0 ? C.fuerte : C.dato }));
-    svg.append(texto(xNom + w + 8, y + 20, `${pesosCorto(f.valor)} · ${Math.round((f.valor / suma) * 100)}%`, { fill: C.tinta, 'font-size': 12 }));
+    svg.append(texto(xNom + w + 8, y + 20, `${pesosCorto(f.valor)} · ${Math.round((f.valor / suma) * 100)}%`, { fill: C.tinta, 'font-size': 12, 'font-weight': 600 }));
     svg.append(zona({ x: 0, y, width: W, height: alto }, f.nombre, pesos(f.valor), f.detalle || `${Math.round((f.valor / suma) * 100)}% del total`));
   });
   return svg;
 }
 
 /** Columnas por categoría (horas, días de la semana); resalta las 3 mejores. */
-function columnas(filas, etiqueta, nota) {
-  const W = 640, H = 210, x0 = 56, x1 = W - 8, y0 = 16, y1 = H - 28;
+function columnas(filas, etiqueta, nota, W = 560) {
+  const H = altoPara(W) - 20, x0 = 58, x1 = W - 8, y0 = 16, y1 = H - 28;
   const max = techo(Math.max(...filas.map((f) => f.valor), 1));
   const svg = lienzo(W, H, etiqueta);
   ejeY(svg, max, x0, x1, y0, y1);
@@ -174,13 +182,13 @@ function columnas(filas, etiqueta, nota) {
   });
   return svg;
 }
-export const horasPico = (m) => columnas((m.horas || []).map((h) => ({ nombre: String(h.hora), corto: hora(h.hora).replace(' ', ''), largo: hora(h.hora), valor: h.promedio })),
-  'Venta promedio por hora en los últimos 30 días', 'promedio por día (30 días)');
-export const diasSemana = (m) => {
+export const horasPico = (m, W) => columnas((m.horas || []).map((h) => ({ nombre: String(h.hora), corto: hora(h.hora).replace(' ', ''), largo: hora(h.hora), valor: h.promedio })),
+  'Venta promedio por hora en los últimos 30 días', 'promedio por día (30 días)', W);
+export const diasSemana = (m, W) => {
   const orden = [1, 2, 3, 4, 5, 6, 0];
   const por = new Map((m.porDiaSemana || []).map((d) => [d.dia, d]));
   return columnas(orden.filter((d) => por.has(d)).map((d) => ({ nombre: DIAS[d], largo: DIAS_LARGO[d], valor: por.get(d).promedio })),
-    'Venta promedio por día de la semana (12 semanas)', 'promedio de 12 semanas');
+    'Venta promedio por día de la semana (12 semanas)', 'promedio de 12 semanas', W);
 };
 
 export { pesos, pesosCorto, fechaLarga };

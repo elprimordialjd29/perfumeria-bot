@@ -67,7 +67,8 @@ export function informeBonito(h, texto) {
       continue;
     }
     // Título: línea toda en negrita o en mayúsculas
-    if (/^\s*\*[^*]+\*\s*$/.test(linea) && !/:\s*\S/.test(limpio.replace(/^[^\p{L}\d]+/u, '')) || (limpio.length < 60 && limpio === limpio.toUpperCase() && /\p{Lu}{3}/u.test(limpio))) {
+    const tieneValor = /:\s*\S/.test(limpio);
+    if (!tieneValor && ((/^\s*\*[^*]+\*\s*$/.test(linea)) || (limpio.length < 60 && limpio === limpio.toUpperCase() && /\p{Lu}{3}/u.test(limpio)))) {
       cerrarLista();
       bloque.append(h('h3', { class: 'informe-titulo' }, limpio));
       continue;
