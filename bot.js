@@ -53,7 +53,8 @@ setInterval(() => {
 // ──────────────────────────────────────────────
 
 const errores = [];
-if (!process.env.ANTHROPIC_API_KEY)  errores.push('ANTHROPIC_API_KEY');
+// IA: basta con Groq (gratis) o con Claude (de pago)
+if (!process.env.GROQ_API_KEY && !process.env.ANTHROPIC_API_KEY) errores.push('GROQ_API_KEY (gratis) o ANTHROPIC_API_KEY');
 if (!process.env.SUPABASE_URL)       errores.push('SUPABASE_URL');
 if (!process.env.SUPABASE_KEY)       errores.push('SUPABASE_KEY');
 if (!process.env.VECTORPOS_USER)     errores.push('VECTORPOS_USER');
