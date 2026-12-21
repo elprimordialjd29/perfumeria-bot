@@ -320,6 +320,76 @@ async function correrGasto() {
   log('Recorrido 4 terminado.');
 }
 
+// Recorrido 5 (solo lectura): formulario «Nueva factura de compra». Agrega una fila vacía y escribe en el
+// buscador de productos para ver la lista, pero NUNCA toca «Registrar compra»; cierra sin guardar.
+async function correrCompra() {
+  log('Recorrido 5 (solo lectura): factura de compra…');
+  const { browser, page } = await monitor.crearSesionPOS();
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const trozos = (t, x) => { const s = typeof x === 'string' ? x : JSON.stringify(x); for (let i = 0; i < s.length; i += 800) log(`F5 ${t} [${i / 800 | 0}]`, s.slice(i, i + 800)); };
+  const describir = () => page.evaluate(() => {
+    const vis = el => !!(el.offsetParent || el.getClientRects().length);
+    const d = el => ({ tag: el.tagName, id: el.id || undefined, n: el.name || undefined, type: el.type || undefined, cls: (el.className || '').toString().slice(0, 50) || undefined,
+      t: (el.innerText || el.value || el.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 50) || undefined,
+      data: Object.keys(el.dataset || {}).map(k => k + '=' + String(el.dataset[k]).slice(0, 30)).join(',') || undefined,
+      onclick: (el.getAttribute('onclick') || el.getAttribute('onchange') || '').slice(0, 90) || undefined, vis: vis(el) || undefined,
+      op: el.tagName === 'SELECT' ? [...el.options].map(o => o.value + '=' + o.text).slice(0, 15).join('|') : undefined });
+    const main = document.querySelector('form#frmFactura, form[id*=actura], .content, main, body');
+    return {
+      campos: [...document.querySelectorAll('input, select, textarea')].filter(e => e.type !== 'hidden' || /factura|compra|prov|pago|medio/i.test(e.name + e.id)).map(d),
+      botones: [...document.querySelectorAll('button, a.btn, input[type=button], input[type=submit]')].filter(vis).map(d),
+      filas: [...document.querySelectorAll('table')].filter(vis).map(t => t.outerHTML.replace(/\s+/g, ' ').slice(0, 1600)),
+      modales: [...document.querySelectorAll('.modal')].map(m => m.id + ':' + (m.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 300)),
+      main: !!main,
+    };
+  });
+  try {
+    // 1. Historial de compras y el detalle de la última (solo «ver»)
+    await page.goto(`${base}/index.php?r=compras/facturas`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await esperar(800);
+    const enlaces = await page.evaluate(() => [...document.querySelectorAll('table a, table button')].map(a => ({ t: (a.innerText || a.title || '').trim().slice(0, 30), href: a.getAttribute('href'), onclick: (a.getAttribute('onclick') || '').slice(0, 100), cls: (a.className || '').toString().slice(0, 40), data: Object.keys(a.dataset || {}).map(k => k + '=' + a.dataset[k]).join(',') })));
+    trozos('enlaces facturas', enlaces);
+    const ver = enlaces.filter(e => e.href && /ver|view|detalle|factura/i.test(e.href) && !PELIGRO.test(e.href + e.t)).pop();
+    if (ver) {
+      await page.goto(new URL(ver.href, base).href, { waitUntil: 'networkidle2', timeout: 25000 });
+      await esperar(1000);
+      log('F5 detalle url', page.url());
+      trozos('detalle tabla', await leerTabla(page, 60));
+    }
+    // 2. Formulario nuevo
+    await page.goto(`${base}/index.php?r=compras/nuevaFactura&idSyA=A21431100100001`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await esperar(1500);
+    trozos('form', await describir());
+    const scripts = await page.evaluate(() => [...document.scripts].filter(s => !s.src).map(s => s.textContent).join('\n')
+      .split('\n').map(l => l.trim()).filter(l => /function |\$\.(get|post|ajax)|url:|r=compras|\.on\(|#\w+/.test(l)).slice(0, 220).join('\n'));
+    trozos('scripts', scripts);
+    // 3. «Agregar producto» o «Nueva fila» (solo agrega una fila en pantalla) y buscar un producto
+    for (const b of ['Agregar producto', 'Nueva fila']) {
+      const ok = await clicExacto(page, b);
+      await esperar(1500);
+      log(`F5 tras «${b}» clic=${ok}`);
+      trozos(`tras ${b}`, await describir());
+      if (ok) break;
+    }
+    const buscador = await page.evaluate(() => {
+      const vis = el => !!(el.offsetParent || el.getClientRects().length);
+      const i = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(vis).find(e => /prod|buscar|insumo|nombre/i.test(e.id + e.name + e.className + e.placeholder) && !/proveedor/i.test(e.id + e.name));
+      return i ? (i.id ? '#' + i.id : null) : null;
+    });
+    log('F5 buscador de producto:', buscador);
+    if (buscador) {
+      await page.type(buscador, '9PM', { delay: 90 });
+      await esperar(2500);
+      trozos('opciones 9PM', await page.evaluate(() => [...document.querySelectorAll('ul.ui-autocomplete li, .dropdown-menu.show *, .list-group-item, .tt-suggestion')].filter(e => e.offsetParent).map(e => (e.innerText || '').trim()).filter(Boolean).slice(0, 30)));
+      trozos('tras buscar', await describir());
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido 5 terminado (no se guardó nada).');
+}
+
 async function correr() {
   log('Recorrido de solo lectura por VectorPOS…');
   const mapa = { fecha: new Date().toISOString(), sitios: [] };
@@ -343,4 +413,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correr, correrCaja, correrFormularios, correrGasto, leerPantalla, leerVisible };
+module.exports = { correr, correrCaja, correrFormularios, correrGasto, correrCompra, leerPantalla, leerVisible };
