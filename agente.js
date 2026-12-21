@@ -997,7 +997,7 @@ async function analizarLibre(query) {
       if (cajerosData.value) cajerosHoy = cajerosData.value || [];
       if (prodData.value)    productosTop = (prodData.value || []).filter(p => {
         const n = (p.nombre||'').trim().toLowerCase();
-        return !/^preparac|^prep\b|^recarga(\s+\d|\s*$)|^alcohol\b/i.test(n);
+        return !/^prepr?arac|^prep\b|^recarga(\s+\d|\s*$)|^alcohol\b/i.test(n);
       }).sort((a,b) => b.cantidad - a.cantidad).slice(0, 10);
 
       await browser.close();
@@ -1254,7 +1254,7 @@ function procesarFacturasParaProductos(facturas) {
   // Servicios/consumibles: PREPARAC, PREP, RECARGA sola, ALCOHOL
   const esServ = (n) => {
     const s = (n || '').trim().toLowerCase();
-    if (/^preparac|^prep\b/.test(s)) return true;
+    if (/^prepr?arac|^prep\b/.test(s)) return true;
     if (/^recarga(\s+\d|\s*$)/.test(s)) return true;
     if (/^alcohol\b/.test(s)) return true;
     return false;
@@ -1317,7 +1317,7 @@ async function reporteRango(desde, hasta, titulo) {
     // "ALCOHOL" / "PREPARAC" = consumibles/servicios, no se listan como productos
     const esServicio = (nombre) => {
       const s = (nombre || '').trim().toLowerCase();
-      if (/^preparac|^prep\b/.test(s)) return true;
+      if (/^prepr?arac|^prep\b/.test(s)) return true;
       if (/^recarga(\s+\d|\s*$)/.test(s)) return true;
       if (/^alcohol\b/.test(s)) return true;
       return false;
@@ -2122,7 +2122,7 @@ async function reporteProductos(desde, hasta, titulo) {
     const icons = ['🥇','🥈','🥉','4️⃣','5️⃣'];
 
     // 1. Excluir PREPARACIÓN/RECARGA sola (mano de obra); "RECARGA [marca]" = producto real
-    const _esSrvInv = (n) => { const s=(n||'').trim().toLowerCase(); return /^preparac|^prep\b/.test(s) || /^recarga(\s+\d|\s*$)/.test(s); };
+    const _esSrvInv = (n) => { const s=(n||'').trim().toLowerCase(); return /^prepr?arac|^prep\b/.test(s) || /^recarga(\s+\d|\s*$)/.test(s); };
     const productos = raw.filter(p => !_esSrvInv(p.nombre));
 
     // 2. Resolver categoría: catálogo VectorPOS primero, luego inferir
@@ -2412,7 +2412,7 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
     // Servicios/consumibles: PREPARAC, PREP, RECARGA sola, ALCOHOL
     const esServicioCaja = (n) => {
       const s = (n || '').trim().toLowerCase();
-      if (/^preparac|^prep\b/.test(s)) return true;
+      if (/^prepr?arac|^prep\b/.test(s)) return true;
       if (/^recarga(\s+\d|\s*$)/.test(s)) return true;
       if (/^alcohol\b/.test(s)) return true;
       return false;
@@ -2565,7 +2565,7 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
         }
       } else if (productos.length > 0) {
         // Fallback: mostrar productos con distribución proporcional de servicios
-        const esServicioCaja2 = (n) => { const s=(n||'').trim().toLowerCase(); return /^preparac|^prep\b/.test(s) || /^recarga(\s+\d|\s*$)/.test(s); };
+        const esServicioCaja2 = (n) => { const s=(n||'').trim().toLowerCase(); return /^prepr?arac|^prep\b/.test(s) || /^recarga(\s+\d|\s*$)/.test(s); };
         const preparacionesTotal = productosRaw.filter(p => esServicioCaja2(p.nombre))
                                                .reduce((s, p) => s + (p.valor || 0), 0);
         const sumaProd = productos.reduce((s, p) => s + (p.valor || 0), 0);
@@ -3164,7 +3164,8 @@ async function cruzarProducto(query) {
 
 async function cruceFaltantesCategorias() {
   // Regex de servicios (no son mercancía real)
-  const esServicio = n => /^preparac|^prep\b|^recarga(\s+\d|\s*$)|^alcohol\b/i.test(n.trim());
+  // (PREP… cubre también "PREPRARACIÓN", mal escrito en VectorPOS; ADICIONAL GRAMO… es un cobro extra)
+  const esServicio = n => /^prep|^adicional\b|^recarga(\s+\d|\s*$)|^alcohol\b|^servicio\b|^domicilio\b/i.test(n.trim());
 
   try {
     const inventario = await monitor.consultarTodoInventario() || [];
@@ -3172,7 +3173,7 @@ async function cruceFaltantesCategorias() {
     const ventasMes = await monitor.extraerVentasProducto(page, monitor.fechaInicioMes(), monitor.fechaHoy());
     await browser.close();
 
-    const fp = n => (n || 0).toLocaleString('es-CO');
+    const fp = n => Math.round(n || 0).toLocaleString('es-CO');
     const invDisponible = inventario.length > 0;
 
     // Construir mapa cruzado — filtrar servicios
@@ -3215,65 +3216,76 @@ async function cruceFaltantesCategorias() {
     let resumenAlertas = '';
     let totalDiscrep = 0;
 
+    // Unidad corta según la medida de VectorPOS
+    const unidad = m => /^gr|gramo/i.test(m || '') ? 'g' : /^ml|mililit/i.test(m || '') ? 'ml' : 'u';
+    const sumaPorUnidad = (lista, campo) => {
+      const t = {};
+      lista.forEach(i => { const v = i[campo]; if (v > 0) t[unidad(i.medida)] = (t[unidad(i.medida)] || 0) + v; });
+      const partes = Object.entries(t).map(([u, v]) => `${fp(v)} ${u}`);
+      return partes.length ? partes.join(' + ') : '0';
+    };
+    // Días que dura el stock al ritmo de venta del mes
+    const diasDelMes = Math.max(1, new Date().getDate());
+    const diasQueDura = i => i.vendidoMes > 0 && i.stock > 0 ? Math.floor(i.stock / (i.vendidoMes / diasDelMes)) : null;
+    const DIAS_ALERTA = 10;
+
     for (const grupo of GRUPOS) {
       const items = todos.filter(i => i.cat.startsWith(grupo.cat));
       if (!items.length) continue;
 
-      const totalVend = items.reduce((s, i) => s + i.valorMes, 0);
-      const totalUds  = items.reduce((s, i) => s + i.vendidoMes, 0);
+      const totalVend = items.reduce((s, i) => s + (i.valorMes || 0), 0);
       const prodVend  = items.filter(i => i.vendidoMes > 0).length;
 
-      // Solo hacer análisis de inconsistencias si inventario está disponible
-      const sinRegistro       = invDisponible ? items.filter(i => i.vendidoMes > 0 && i.stock === null) : [];
-      const vendidoMayorStock = invDisponible ? items.filter(i => i.vendidoMes > 0 && i.stock !== null && i.vendidoMes > i.stock) : [];
-      const agotados          = invDisponible ? items.filter(i => i.stock === 0 && i.vendidoMes > 0) : [];
-      const totalStk          = invDisponible ? items.filter(i => i.stock > 0).reduce((s, i) => s + i.stock, 0) : null;
-      const refConStock       = invDisponible ? items.filter(i => i.stock > 0).length : null;
+      // Inconsistencias REALES: stock negativo, o producto vendido que no existe en inventario
+      const negativos   = invDisponible ? items.filter(i => i.stock !== null && i.stock < 0) : [];
+      const sinRegistro = invDisponible ? items.filter(i => i.vendidoMes > 0 && i.stock === null) : [];
+      const agotados    = invDisponible ? items.filter(i => i.stock === 0 && i.vendidoMes > 0) : [];
+      const porAgotarse = invDisponible ? items.filter(i => { const d = diasQueDura(i); return d !== null && d <= DIAS_ALERTA; })
+        .sort((x, y) => diasQueDura(x) - diasQueDura(y)) : [];
+      const conStock    = items.filter(i => i.stock > 0);
 
-      const disc = sinRegistro.length + vendidoMayorStock.length;
+      const disc = negativos.length + sinRegistro.length;
       totalDiscrep += disc;
 
       let b = `${grupo.icon} *${grupo.nombre}*\n`;
-      b += `   📈 Vendido mes: ${prodVend} ref | ${totalUds} uds | *$${fp(totalVend)}*\n`;
+      b += `   📈 Vendido en el mes: ${sumaPorUnidad(items, 'vendidoMes')} en ${prodVend} ref · *$${fp(totalVend)}*\n`;
+      b += invDisponible
+        ? `   📦 Hay en stock: ${sumaPorUnidad(conStock, 'stock')} en ${conStock.length} ref\n`
+        : `   📦 Stock: no disponible\n`;
+
+      const top = items.filter(i => i.vendidoMes > 0).sort((x, y) => y.vendidoMes - x.vendidoMes).slice(0, 5);
+      top.forEach(i => {
+        const u = unidad(i.medida);
+        const d = diasQueDura(i);
+        const stk = i.stock !== null ? ` · quedan ${fp(i.stock)} ${u}${d !== null ? ` (~${d} días)` : ''}` : '';
+        b += `   • ${i.nombre}: vendió ${fp(i.vendidoMes)} ${u}${stk}\n`;
+      });
 
       if (invDisponible) {
-        b += `   📦 Stock actual: ${totalStk} uds en ${refConStock} ref\n`;
-      } else {
-        b += `   📦 Stock: no disponible\n`;
-      }
-
-      // Top 5 más vendidos de la categoría
-      const top = items.filter(i => i.vendidoMes > 0).sort((a,b) => b.vendidoMes - a.vendidoMes).slice(0, 5);
-      if (top.length) {
-        top.forEach(i => {
-          const stk = i.stock !== null ? ` | stock ${i.stock}${i.medida ? ' '+i.medida : ''}` : '';
-          b += `   • ${i.nombre}: ${i.vendidoMes} vend${stk}\n`;
-        });
-      }
-
-      if (invDisponible) {
-        if (sinRegistro.length > 0) {
-          b += `   ⚠️ Sin registro en inventario (${sinRegistro.length}):\n`;
-          sinRegistro.slice(0, 4).forEach(i => {
-            b += `      🔴 ${i.nombre}: ${i.vendidoMes} vendidos\n`;
+        if (agotados.length) {
+          b += `   🚨 Agotados (${agotados.length}): ${agotados.slice(0, 5).map(i => i.nombre).join(', ')}${agotados.length > 5 ? '…' : ''}\n`;
+        }
+        if (porAgotarse.length) {
+          b += `   ⏳ Se acaban en ${DIAS_ALERTA} días o menos (${porAgotarse.length}):\n`;
+          porAgotarse.slice(0, 5).forEach(i => {
+            b += `      🟠 ${i.nombre}: quedan ${fp(i.stock)} ${unidad(i.medida)} · ~${diasQueDura(i)} días\n`;
           });
+          if (porAgotarse.length > 5) b += `      _...y ${porAgotarse.length - 5} más_\n`;
+        }
+        if (negativos.length) {
+          b += `   ❗ Stock NEGATIVO en VectorPOS (${negativos.length}) — revisar entradas:\n`;
+          negativos.slice(0, 4).forEach(i => { b += `      🔴 ${i.nombre}: ${fp(i.stock)} ${unidad(i.medida)}\n`; });
+        }
+        if (sinRegistro.length) {
+          b += `   ❗ Vendidos pero sin producto en inventario (${sinRegistro.length}):\n`;
+          sinRegistro.slice(0, 4).forEach(i => { b += `      🔴 ${i.nombre}: ${fp(i.vendidoMes)} vendidos\n`; });
           if (sinRegistro.length > 4) b += `      _...y ${sinRegistro.length - 4} más_\n`;
         }
-        if (vendidoMayorStock.length > 0) {
-          b += `   ⚠️ Vendido > Stock (${vendidoMayorStock.length}):\n`;
-          vendidoMayorStock.slice(0, 4).forEach(i => {
-            b += `      🟡 ${i.nombre}: vend ${i.vendidoMes} / stock ${i.stock} (diff ${i.vendidoMes - i.stock})\n`;
-          });
-          if (vendidoMayorStock.length > 4) b += `      _...y ${vendidoMayorStock.length - 4} más_\n`;
-        }
-        if (agotados.length > 0) {
-          b += `   🚨 Agotados: ${agotados.length} ref\n`;
-        }
-        if (disc === 0 && agotados.length === 0) b += `   ✅ Cuadra\n`;
+        if (!disc && !agotados.length && !porAgotarse.length) b += `   ✅ Cuadra\n`;
       }
 
       bloques.push(b);
-      if (disc > 0) resumenAlertas += `${grupo.icon} ${grupo.nombre}: ${disc} inconsistencia(s)\n`;
+      if (disc > 0) resumenAlertas += `${grupo.icon} ${grupo.nombre}: ${disc}\n`;
     }
 
     if (!bloques.length) return '📦 Sin datos de ventas para hacer el cruce.';
@@ -3286,10 +3298,9 @@ async function cruceFaltantesCategorias() {
       header += `\n⚠️ _Inventario no disponible — solo se muestran ventas._\n`;
       header += `_Para cruce completo intenta de nuevo en 1 minuto._\n\n`;
     } else if (totalDiscrep > 0) {
-      header += `\n⚠️ *${totalDiscrep} posible(s) inconsistencia(s):*\n${resumenAlertas}`;
-      header += `_"Vendido > Stock" puede ser reposición de mercancía o faltante real._\n\n`;
+      header += `\n❗ *${totalDiscrep} cosa(s) para revisar en VectorPOS:*\n${resumenAlertas}\n`;
     } else {
-      header += `\n✅ *Todo cuadra — sin inconsistencias detectadas*\n\n`;
+      header += `\n✅ *Inventario y ventas cuadran* (los días son al ritmo de venta de este mes)\n\n`;
     }
 
     const msgs = [];

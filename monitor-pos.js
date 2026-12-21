@@ -1510,7 +1510,7 @@ async function consultarTodoInventario() {
   // Filtrar productos de servicio (no son inventario físico)
   const esServicio = n => {
     const nl = (n || '').toLowerCase();
-    return /adicional\s*gramo|adicional\s+\$|^recarga\s|^preparac|^prep\s|^servicio\s|aerosol perfume/i.test(nl) ||
+    return /adicional\s*gramo|adicional\s+\$|^recarga\s|^prepr?arac|^prep\s|^servicio\s|aerosol perfume/i.test(nl) ||
            (nl.includes('adicional') && nl.includes('gramo')) ||
            /\$[\d.,]+/.test(n); // nombre contiene precio como "$1.000"
   };
