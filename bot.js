@@ -406,7 +406,7 @@ async function iniciar() {
   console.log('\n🤖 Iniciando Chu...');
   console.log('───────────────────────────────────');
   console.log(`📱 Telegram: ${USE_WEBHOOK ? 'WEBHOOK' : 'POLLING'}`);
-  console.log('🧠 IA: Claude Haiku + Groq fallback');
+  console.log(`🧠 IA: ${require('./ia').MODELO} + Groq (respaldo y voz: ${process.env.GROQ_API_KEY ? 'sí' : 'falta GROQ_API_KEY'})`);
   console.log('🗄️  DB: Supabase');
   console.log('💻 POS: VectorPOS');
   console.log(`👤 Admin ID: ${ADMIN_ID}`);
