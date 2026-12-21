@@ -4,7 +4,6 @@
 import { pedirBot, informeBonito, haceCuanto } from './chu-api.js';
 import { ventasPorDia, acumulado, barrasHorizontales, horasPico, diasSemana, pesos } from './graficas.js';
 import { montarChu } from './chu.js';
-import { tarjetaAlertas } from './alertas.js';
 import { montarPeriodo } from './periodo.js';
 
 const SECCIONES = [
@@ -121,7 +120,7 @@ export async function vistaReportes(h, avisar) {
     graficasResumen.hidden = !mesActual;
     requestAnimationFrame(() => (mesActual ? dibujarGraficas() : periodo?.dibujar()));
   });
-  paneles.resumen.append(tarjetaAlertas(h), kpis, periodo.barra, graficasResumen, periodo.vista);
+  paneles.resumen.append(kpis, periodo.barra, graficasResumen, periodo.vista);
   paneles.ventas.append(graficasVentas, h('h2', { class: 'subtitulo' }, 'Informes de ventas'), tarjetasInformes(INFORMES.ventas));
   paneles.inventario.append(h('p', { class: 'nota' }, 'El inventario se lee completo de VectorPOS y queda listo 10 minutos para todos los informes de esta sección.'), tarjetasInformes(INFORMES.inventario));
   paneles.caja.append(tarjetasInformes(INFORMES.caja));

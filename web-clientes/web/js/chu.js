@@ -6,7 +6,7 @@
 //  • Nada se guarda sin confirmar: con el botón o diciendo «sí, regístralo».
 import { pedirBot, informeBonito } from './chu-api.js';
 import { hablar, callar, vozActiva, activarVoz, vozDisponible, alCambiarVoz, textoParaVoz } from './voz.js';
-import { pedirAlertas } from './alertas.js';
+import { pedirAlertas, tarjetaAlertas } from './alertas.js';
 
 const SUGERENCIAS = ['¿Cómo voy?', '¿Qué me falta comprar?', 'Registra un gasto', 'Registra una compra', '¿Quién vendió más este mes?'];
 const MAX_SEG = 90;            // una nota de voz no pasa de 90 s
@@ -56,6 +56,8 @@ export function montarChu(h, contenedor) {
     h('span', { class: 'fab-icono', 'aria-hidden': 'true' }), h('span', { class: 'fab-texto' }, 'Habla con Chu'));
   fab.querySelector('.fab-icono').innerHTML = ICONO_MIC;
   contenedor.append(fab, dialogo);
+  // «Chu te avisa» va de primero en Reportes → Resumen
+  contenedor.querySelector('#panel-resumen')?.prepend(tarjetaAlertas(h));
 
   // ── Estado general: escuchando / pensando / hablando ──
   const fase = (f) => { dialogo.dataset.fase = f || ''; };
