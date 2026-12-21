@@ -489,6 +489,26 @@ async function iniciar() {
         console.error('❌ Error registrando webhook:', e.message);
       }
 
+      // Vigilante: si otra copia del bot (o alguien con el token) borra o cambia el
+      // webhook, Telegram deja de mandar mensajes aquí. Cada 5 min lo reviso y lo repongo.
+      const vigilarWebhook = async (primera = false) => {
+        try {
+          const info = await bot.getWebHookInfo();
+          const ok = info.url === WEBHOOK_URL;
+          const errorTg = info.last_error_message
+            ? ` · último error de Telegram: "${info.last_error_message}" (${new Date(info.last_error_date * 1000).toISOString().slice(11, 19)} UTC)` : '';
+          if (primera || !ok || errorTg) {
+            console.log(`🔎 Webhook: ${ok ? 'OK' : info.url ? 'apunta a OTRA dirección' : 'BORRADO'} · pendientes: ${info.pending_update_count}${errorTg}`);
+          }
+          if (!ok) {
+            await bot.setWebHook(WEBHOOK_URL, { secret_token: WEBHOOK_SECRET });
+            console.log('🔧 Webhook repuesto: los mensajes vuelven a llegar aquí');
+          }
+        } catch (e) { console.error('⚠️ No pude revisar el webhook:', e.message); }
+      };
+      setTimeout(() => vigilarWebhook(true), 15000);
+      setInterval(vigilarWebhook, 5 * 60 * 1000);
+
       await postIniciar();
     });
   } else {
