@@ -183,12 +183,13 @@ function _notificarError(tipo, mensaje) {
   _notificar(mensaje);
 }
 
-function _acquireBrowser(timeoutMs = 90000) {
+// 3 min: con un solo Chromium, rendirse a los 90 s solo mandaba la consulta al final de la cola otra vez
+function _acquireBrowser(timeoutMs = 180000) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       const idx = _browserQueue.indexOf(tryAcquire);
       if (idx >= 0) _browserQueue.splice(idx, 1);
-      reject(new Error('Timeout esperando browser disponible (90s)'));
+      reject(new Error(`Timeout esperando browser disponible (${Math.round(timeoutMs / 1000)}s)`));
     }, timeoutMs);
 
     const tryAcquire = () => {
@@ -1931,6 +1932,7 @@ async function extraerCierresCaja(page, fechaInicial, fechaFinal) {
 async function extraerVentasPorHoraDia(page, fechaInicial, fechaFinal) {
   const url = `${BASE}/index.php?r=ventas%2Fhora&idSyA=${ID_SYA}&fechaInicial=${fechaInicial}&fechaFinal=${fechaFinal}`;
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  await page.waitForFunction(() => document.querySelectorAll('table tr').length > 1, { timeout: 8000 }).catch(() => {});
 
   const filas = await page.evaluate(() => {
     const rows = [];
@@ -1944,16 +1946,21 @@ async function extraerVentasPorHoraDia(page, fechaInicial, fechaFinal) {
   let horasHeader = []; // ["Dia","Total","Hora_5","Hora_6",...,"Hora_23"]
   const salida = [];
   for (const fila of filas) {
-    if (fila[0] === 'Dia' || fila[0] === 'Día') {
+    if (/^(d[ií]a|fecha)$/i.test(fila[0] || '')) {
       horasHeader = fila;
       continue;
     }
-    if (!fila[0] || !fila[0].match(/^\d{4}-\d{2}-\d{2}$/)) continue;
+    if (!fila[0] || !fila[0].match(/^\d{4}-\d{2}-\d{2}/)) continue;
     for (let i = 2; i < horasHeader.length; i++) {
-      const hora = parseInt(horasHeader[i]?.replace('Hora_', '') || String(i + 3), 10);
+      const hora = parseInt((horasHeader[i] || '').match(/\d+/)?.[0] ?? String(i + 3), 10);
       const total = parsearMonto(fila[i]);
-      salida.push({ fecha: fila[0], hora, total });
+      salida.push({ fecha: fila[0].slice(0, 10), hora, total });
     }
+  }
+  if (!salida.length) {
+    const titulo = await page.title().catch(() => '');
+    console.log(`⏰ Ventas por hora sin filas (${fechaInicial}→${fechaFinal}) · página "${titulo}" · ${filas.length} filas: ` +
+      filas.slice(0, 4).map(f => f.slice(0, 8).join('|')).join(' ⏎ ').slice(0, 600));
   }
   return salida;
 }
@@ -2411,16 +2418,17 @@ async function reporteBalanceCritico({ soloSiHayCriticos = false } = {}) {
 
     criticos.forEach(item => {
       const ico = iconUrg[item.urgencia] || '🟡';
-      const stockLabel = item.stock !== null ? `${item.stock} ${item.medida}` : '?';
+      const u = /gram/i.test(item.medida || '') ? 'g' : /mili|ml/i.test(item.medida || '') ? 'ml' : 'u';
+      const stockLabel = item.stock !== null ? `${Math.round(item.stock).toLocaleString('es-CO')} ${u}` : '?';
       const diasLabel  = item.diasParaAgotarse !== null
         ? (item.diasParaAgotarse <= 0 ? 'AGOTADO' : `~${item.diasParaAgotarse} días restantes`)
         : (item.stock === 0 ? 'AGOTADO' : '—');
 
       msg += `${ico} *${item.nombre}*\n`;
       msg += `   📦 Stock: ${stockLabel}`;
-      if (item.costoUnidad > 0) msg += ` | $${fp(item.costoUnidad)}/u`;
+      if (item.costoUnidad > 0) msg += ` | $${fp(Math.round(item.costoUnidad))}/${u}`;
       msg += `\n`;
-      msg += `   📈 Vendido: ${item.vendidoMes} uds (mes) | Ritmo: ${item.tasaDiaria.toFixed(1)}/día\n`;
+      msg += `   📈 Vendido: ${Math.round(item.vendidoMes || 0).toLocaleString('es-CO')} ${u} (mes) | Ritmo: ${item.tasaDiaria.toFixed(1)} ${u}/día\n`;
       msg += `   ⏳ Tiempo estimado: *${diasLabel}*\n\n`;
     });
 
@@ -2459,7 +2467,9 @@ async function reporteBalanceCritico({ soloSiHayCriticos = false } = {}) {
  * Tabla: Estado(0) Factura(1) Mesa(2) Venta(3) Propina(4) Domicilio(5)
  *        Total(6) EstadoDIAN(7) hora(8) plataforma(9) ... Cajero(11)
  */
+let _sinListaFacturasPOS = false;
 async function extraerFacturasConSesion(page, fecha, incluirDetalle = false) {
+  if (_sinListaFacturasPOS) return [];
   const parseNum = (s) => parseInt(String(s || '0').replace(/\./g, '').replace(/[^0-9]/g, '')) || 0;
   const navC = async (textos) => await page.evaluate(
     (lista, fnSrc) => eval(fnSrc)(lista), textos, _JS_FIND_AND_CLICK
@@ -2485,6 +2495,7 @@ async function extraerFacturasConSesion(page, fecha, incluirDetalle = false) {
           .map(e => e.innerText.trim()).filter(t => t.length > 1 && t.length < 35).slice(0, 40)
       );
       console.log('📌 Elementos visibles:', elems.join(' | '));
+      _sinListaFacturasPOS = true; // no está en esta cuenta: no se vuelve a intentar hasta reiniciar
       return [];
     }
     console.log('✅ extraerFacturasConSesion: en Lista facturas');

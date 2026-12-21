@@ -775,10 +775,7 @@ async function ejecutarAccion(rawOriginal) {
     }
 
     if (raw.startsWith('[RANKING_SEM]')) {
-      const hoy = new Date();
-      const lunes = new Date(hoy);
-      lunes.setDate(hoy.getDate() - hoy.getDay() + 1);
-      return await reporteRankingPOS(lunes.toISOString().split('T')[0], monitor.fechaHoy(), 'ESTA SEMANA');
+      return await reporteRankingPOS(inicioSemana(), monitor.fechaHoy(), 'ÚLTIMOS 7 DÍAS');
     }
 
     if (raw.startsWith('[RANKING_MES]') || raw.startsWith('[CAJEROS]')) {
@@ -822,10 +819,7 @@ async function ejecutarAccion(rawOriginal) {
     }
 
     if (raw.startsWith('[CAJA_SEM]')) {
-      const hoy = new Date();
-      const diasLunes = hoy.getDay() === 0 ? 6 : hoy.getDay() - 1;
-      const lunes = new Date(hoy); lunes.setDate(hoy.getDate() - diasLunes);
-      return await reporteCierresCaja(lunes.toISOString().split('T')[0], monitor.fechaHoy());
+      return await reporteCierresCaja(inicioSemana(), monitor.fechaHoy());
     }
 
     if (raw.startsWith('[CAJA_MES]') || raw.startsWith('[CAJA]')) {
@@ -849,10 +843,7 @@ async function ejecutarAccion(rawOriginal) {
 
     if (raw.startsWith('[CAJERO_SEM:')) {
       const nombre = raw.match(/\[CAJERO_SEM:([^\]]+)\]/)?.[1]?.trim();
-      const hoy = new Date();
-      const diasDesdeElLunes = hoy.getDay() === 0 ? 6 : hoy.getDay() - 1;
-      const lunes = new Date(hoy); lunes.setDate(hoy.getDate() - diasDesdeElLunes);
-      return await reporteCajeroIndividual(nombre, lunes.toISOString().split('T')[0], monitor.fechaHoy(), 'ESTA SEMANA');
+      return await reporteCajeroIndividual(nombre, inicioSemana(), monitor.fechaHoy(), 'ÚLTIMOS 7 DÍAS');
     }
 
     if (raw.startsWith('[CAJERO_MES:')) {
@@ -1261,13 +1252,15 @@ async function reportesMesAnterior() {
   return await reporteRango(desde, hasta, `MES ANTERIOR — ${nombreMes.toUpperCase()}`);
 }
 
+// "Semana" = últimos 7 días contando hoy (un lunes, "esta semana" quedaba en un solo día sin ventas)
+function inicioSemana() {
+  const d = new Date(monitor.fechaHoy() + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 6);
+  return d.toISOString().split('T')[0];
+}
+
 async function reporteSemana() {
-  const hoy = ahoraColombia();
-  const diasDesdeElLunes = hoy.getUTCDay() === 0 ? 6 : hoy.getUTCDay() - 1;
-  const lunes = new Date(hoy); lunes.setUTCDate(hoy.getUTCDate() - diasDesdeElLunes);
-  const desde = lunes.toISOString().split('T')[0];
-  const hasta = monitor.fechaHoy();
-  return await reporteRango(desde, hasta, 'ESTA SEMANA');
+  return await reporteRango(inicioSemana(), monitor.fechaHoy(), 'ÚLTIMOS 7 DÍAS');
 }
 
 // ──────────────────────────────────────────────
@@ -2184,15 +2177,15 @@ async function reporteProductos(desde, hasta, titulo) {
     }
 
     const totalValor    = productos.reduce((s, p) => s + p.valor, 0);
-    const totalCantidad = productos.reduce((s, p) => s + p.cantidad, 0);
-
     // Unidad: esencias → gr, resto → uds
     const unidadCat = (cat) => cat.startsWith('ESENCIAS') ? 'gr' : 'uds';
     const unidadProd = (p) => unidadCat(resolverCategoria(p.nombre));
+    const totalGr  = productos.filter(p => unidadProd(p) === 'gr').reduce((s, p) => s + p.cantidad, 0);
+    const totalUds = productos.filter(p => unidadProd(p) !== 'gr').reduce((s, p) => s + p.cantidad, 0);
 
     const partes = [];
     let msg = `📦 *PRODUCTOS — ${titulo}*\n`;
-    msg += `_${productos.length} productos | $${fp(totalValor)} | ${totalCantidad} uds vendidos_\n\n`;
+    msg += `_${productos.length} productos | $${fp(totalValor)} | ${Math.round(totalGr).toLocaleString('es-CO')} g de esencia + ${Math.round(totalUds).toLocaleString('es-CO')} unidades_\n\n`;
 
     // Helper: bloque por categoría
     const bloqueCategoria = (emoji, nombre, lista, cat) => {
@@ -2966,15 +2959,17 @@ async function reporteVentasVsInventario() {
         :  diasAgotar <= 20 ? ` 🟡~${diasAgotar}d` : '')
         : '';
 
+      const pz = v => Math.round(v || 0).toLocaleString('es-CO');
+      const u  = /gram/i.test(item.medida || '') ? 'g' : /mili|ml/i.test(item.medida || '') ? 'ml' : 'u';
       let bloque = `▪️ *${item.nombre}*\n`;
-      bloque += `   📈 Vendido: ${item.vendidoMes} uds`;
-      if (item.valorMes > 0) bloque += ` — $${item.valorMes.toLocaleString('es-CO')}`;
-      if (tasa > 0) bloque += ` | ⏱${tasa.toFixed(1)}/d`;
+      bloque += `   📈 Vendido: ${pz(item.vendidoMes)} ${u}`;
+      if (item.valorMes > 0) bloque += ` — $${pz(item.valorMes)}`;
+      if (tasa > 0) bloque += ` | ⏱${tasa.toFixed(1)} ${u}/día`;
       bloque += `\n`;
       if (item.stock !== null) {
-        bloque += `   ${nivelStock} Stock: ${item.stock} ${item.medida}${velLabel}`;
-        if (item.costoUnidad > 0) bloque += ` | 💵 $${item.costoUnidad.toLocaleString('es-CO')}/u`;
-        if (item.costoTotal  > 0) bloque += ` | Total: $${item.costoTotal.toLocaleString('es-CO')}`;
+        bloque += `   ${nivelStock} Stock: ${pz(item.stock)} ${u}${velLabel}`;
+        if (item.costoUnidad > 0) bloque += ` | 💵 $${pz(item.costoUnidad)}/${u}`;
+        if (item.costoTotal  > 0) bloque += ` | Valor: $${pz(item.costoTotal)}`;
         bloque += `\n`;
       }
       lineas.push(bloque);
@@ -2996,8 +2991,8 @@ async function reporteVentasVsInventario() {
 
     // Dividir en partes de máx 3500 chars
     const encabezado = `📦 *VENTAS VS INVENTARIO — ${mes.toUpperCase()}*\n_${monitor.fechaInicioMes()} → ${monitor.fechaHoy()}_\n_(${items.length} productos)_\n${seccionCritica}\n`;
-    let pie = `\n💰 *Total vendido: $${totalVendido.toLocaleString('es-CO')}*\n`;
-    if (totalStockVal > 0) pie += `🏦 Valor total en stock: $${totalStockVal.toLocaleString('es-CO')}\n`;
+    let pie = `\n💰 *Total vendido: $${Math.round(totalVendido).toLocaleString('es-CO')}*\n`;
+    if (totalStockVal > 0) pie += `🏦 Valor total en stock: $${Math.round(totalStockVal).toLocaleString('es-CO')}\n`;
     pie += `─────────────────\n🤖 _Asistente de Chu Vanegas_`;
 
     const partes = [];
