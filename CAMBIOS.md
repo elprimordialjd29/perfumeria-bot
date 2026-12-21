@@ -98,3 +98,14 @@
 - Análisis libre: los tres informes de hoy se leían a la vez sobre la misma página (podían mezclarse);
   ahora van en orden.
 - La página de clientes con la pestaña «Reportes» quedó publicada en producción en Vercel.
+
+## Registrar gastos por voz o texto (21 dic 2026, noche)
+- Nuevo `registros.js`: «se pagó el arriendo, 1 millón por transferencia», «se compró una papelera para la basura por 25 mil».
+  Chu entiende el mensaje (IA), elige el concepto real de VectorPOS (lee la lista del formulario «Registrar gasto»,
+  se guarda 7 días), muestra el resumen y **espera confirmación**: botones *Registrar*, *Cambiar efectivo/transferencia*, *Cancelar*.
+- Al confirmar llena el formulario de VectorPOS (concepto, a quién se le pagó, fecha, detalle, valor, medio de pago),
+  guarda y **comprueba en la lista de gastos que sí quedó**. Si no lo encuentra, avisa para no duplicar.
+- Aprende: guarda frase → concepto, proveedor y medio (config `aprendido_gastos`) y lo usa la próxima vez.
+- Funciona en Telegram (botones) y en la página web (Habla con Chu, por voz o texto; `POST /api/panel/accion`).
+- Mercancía (esencias, envases, alcohol) no se registra como gasto: va como factura de compra (siguiente paso).
+- Recorridos 3 y 4 (solo lectura) mapearon los formularios de gasto, compra e inventario.

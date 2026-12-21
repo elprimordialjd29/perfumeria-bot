@@ -204,6 +204,21 @@ function montar(app, { agente, estadisticas, graficas }) {
       responder(req, res, texto, texto);
     });
 
+  // Botones de confirmar / cancelar lo que Chu va a registrar en VectorPOS
+  app.post('/api/panel/accion', soloAdmin, express.json({ limit: '4kb' }), async (req, res) => {
+    const id = String(req.body?.id || '').slice(0, 20), decision = String(req.body?.decision || '').slice(0, 10);
+    if (!/^[a-f0-9]{6,20}$/.test(id)) return res.status(400).json({ error: 'Acción no válida.' });
+    console.log(`🌐 Panel acción (${req.usuarioPanel?.nombre || 'admin'}): ${decision} ${id}`);
+    try {
+      const r = await require('./registros').decidir(id, decision, { esAdmin: true });
+      res.set('Cache-Control', 'no-store');
+      res.json({ ...aPartes(r), acciones: r?.acciones || [] });
+    } catch (e) {
+      console.error('🌐 Panel acción:', e.message);
+      res.status(503).json({ error: 'No pude terminar el registro. Revisa VectorPOS → Gastos antes de repetirlo.' });
+    }
+  });
+
   console.log(`🌐 API del panel web lista en /api/panel (orígenes: ${ORIGENES.join(', ')})`);
 }
 

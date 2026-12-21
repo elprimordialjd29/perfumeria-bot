@@ -6,6 +6,7 @@
 require('dotenv').config();
 const ia = require('./ia');
 const memoria = require('./memoria');
+const registros = require('./registros');
 const Groq = require('groq-sdk');
 const monitor = require('./monitor-pos');
 const estadisticas = require('./estadisticas');
@@ -447,6 +448,9 @@ async function procesarMensaje(texto, esAdmin = true) {
   }
 
   const tLow = t.toLowerCase().trim();
+
+  // ── Registrar gastos («se pagó el arriendo, 1 millón») — muestra resumen y pide confirmar ──
+  if (registros.pareceGasto(t)) return await registros.prepararGasto(t, { esAdmin });
 
   // ── Memoria del negocio ──
   const mAprende = t.match(/^(?:chu[,\s]+)?(?:aprende|recuerda|anota|apunta|guarda)(?:\s+(?:que|esto))?\s*[:,]?\s+(.{3,})$/i);

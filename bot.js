@@ -344,6 +344,11 @@ async function enviarRespuesta(chatId, texto, respuesta) {
     for (const parte of respuesta.partes) {
       await enviarMensaje(chatId, parte);
     }
+  } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'confirmar') {
+    // Resumen de lo que se va a registrar en VectorPOS, con botones (nada se guarda sin tocar «Registrar»)
+    const reply_markup = { inline_keyboard: respuesta.acciones.map(a => [{ text: a.etiqueta, callback_data: `g:${a.id}:${a.decision}` }]) };
+    await bot.sendMessage(chatId, respuesta.texto, { parse_mode: 'Markdown', reply_markup })
+      .catch(() => bot.sendMessage(chatId, respuesta.texto.replace(/[*_`]/g, ''), { reply_markup }));
   } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'menu_redes') {
     await bot.sendMessage(chatId, respuesta.texto, {
       parse_mode: 'Markdown',
@@ -375,6 +380,23 @@ async function enviarRespuesta(chatId, texto, respuesta) {
 }
 
 bot.on('callback_query', async (callbackQuery) => {
+  const datos = callbackQuery.data || '';
+  if (datos.startsWith('g:')) {
+    const [, id, decision] = datos.split(':');
+    const chatId = callbackQuery.message?.chat?.id;
+    const esAdmin = String(chatId) === String(ADMIN_ID);
+    await bot.answerCallbackQuery(callbackQuery.id, { text: decision === 'si' ? 'Registrando en VectorPOS…' : '' }).catch(() => {});
+    await bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: callbackQuery.message.message_id }).catch(() => {});
+    try {
+      if (decision === 'si') await bot.sendMessage(chatId, '⏳ Registrando en VectorPOS…').catch(() => {});
+      const r = await require('./registros').decidir(id, decision, { esAdmin });
+      await enviarRespuesta(chatId, '', r);
+    } catch (e) {
+      console.error('❌ Error registrando:', e.message);
+      await bot.sendMessage(chatId, '❌ No pude terminar el registro. Revisa VectorPOS → Gastos antes de repetirlo.').catch(() => {});
+    }
+    return;
+  }
   try {
     const manejado = await reportes.manejarCallbackContenido(bot, callbackQuery);
     if (!manejado) await bot.answerCallbackQuery(callbackQuery.id);
