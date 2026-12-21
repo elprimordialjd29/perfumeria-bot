@@ -1,0 +1,15 @@
+{
+  "name": "salma-panel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Panel web de ventas de SALMA PERFUM (lee el histórico que guarda el bot en PostgreSQL)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "chart.js": "4.4.1",
+    "express": "^5.2.1",
+    "pg": "^8.13.1"
+  }
+}

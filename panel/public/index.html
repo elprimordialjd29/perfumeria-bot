@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panel SALMA PERFUM</title>
+  <link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <div class="contenedor">
+    <header class="barra">
+      <div>
+        <div class="marca">SALMA PERFUM</div>
+        <h1>Panel de ventas</h1>
+        <div class="sub" id="subtitulo">Cargando…</div>
+      </div>
+      <div class="controles">
+        <label class="sub" for="mes">Mes</label>
+        <select id="mes" aria-label="Mes"></select>
+        <button type="button" id="recargar" class="secundario">Actualizar</button>
+        <form method="post" action="/salir"><button type="submit" class="secundario">Salir</button></form>
+      </div>
+    </header>
+
+    <div id="aviso" class="aviso" hidden></div>
+
+    <main id="contenido" hidden>
+      <section class="kpis" id="kpis" aria-label="Indicadores"></section>
+
+      <section class="progreso" aria-label="Avance de la meta">
+        <div class="pista"><div class="lleno" id="lleno"></div><div class="raya" id="raya"></div></div>
+        <div class="nota" id="notaMeta"></div>
+      </section>
+
+      <section class="rejilla">
+        <article class="tarjeta ancha">
+          <h2>Ventas por día vs meta</h2>
+          <p class="resumen" id="resVentas"></p>
+          <div class="lienzo alto"><canvas id="gVentas" role="img" aria-label="Ventas por día del mes"></canvas></div>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Acumulado vs mes anterior</h2>
+          <p class="resumen" id="resComparativo"></p>
+          <div class="lienzo"><canvas id="gComparativo" role="img" aria-label="Acumulado del mes contra el mes anterior"></canvas></div>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Ventas por mes</h2>
+          <p class="resumen" id="resMeses"></p>
+          <div class="lienzo"><canvas id="gMeses" role="img" aria-label="Total de ventas por mes"></canvas></div>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Ranking de cajeros</h2>
+          <p class="resumen" id="resCajeros"></p>
+          <div class="lienzo"><canvas id="gCajeros" role="img" aria-label="Ventas por cajero en el mes"></canvas></div>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Medios de pago</h2>
+          <p class="resumen" id="resPagos"></p>
+          <div class="lienzo"><canvas id="gPagos" role="img" aria-label="Medios de pago del mes"></canvas></div>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Horas pico</h2>
+          <p class="resumen" id="resHoras"></p>
+          <div class="lienzo"><canvas id="gHoras" role="img" aria-label="Venta promedio por hora"></canvas></div>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Días de la semana</h2>
+          <p class="resumen" id="resSemana"></p>
+          <div class="lienzo"><canvas id="gSemana" role="img" aria-label="Venta promedio por día de la semana"></canvas></div>
+        </article>
+
+        <article class="tarjeta ancha">
+          <h2>Detalle por día</h2>
+          <p class="resumen">Ventas de cada día del mes, con medios de pago</p>
+          <div class="tabla-scroll">
+            <table>
+              <thead>
+                <tr><th>Día</th><th>Total</th><th>Tickets</th><th>Ticket prom.</th><th>Efectivo</th><th>Bancolombia</th><th>Nequi</th></tr>
+              </thead>
+              <tbody id="tablaDias"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <footer id="pie"></footer>
+    </main>
+  </div>
+
+  <script src="/vendor/chart.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
