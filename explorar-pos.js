@@ -284,6 +284,42 @@ async function correrFormularios() {
   log('Recorrido 3 terminado.');
 }
 
+// Recorrido 4 (solo lectura): el modal «Registrar gasto» completo — conceptos, botones e ids. No escribe ni guarda.
+async function correrGasto() {
+  log('Recorrido 4 (solo lectura): modal de gasto…');
+  const { browser, page } = await monitor.crearSesionPOS();
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const trozos = (t, x) => { const s = JSON.stringify(x); for (let i = 0; i < s.length; i += 1200) log(`F4 ${t} [${i / 1200 | 0}]`, s.slice(i, i + 1200)); };
+  try {
+    await page.goto(`${base}/index.php?r=compras/gastos`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await esperar(800);
+    trozos('filas', await leerTabla(page, 40));
+    await page.click('#btnNuevoGasto');
+    await esperar(2500);
+    const modal = await page.evaluate(() => {
+      const vis = el => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden'; };
+      const caja = [...document.querySelectorAll('.modal.show, .modal.in, [role=dialog]')].find(vis) || document.body;
+      const desc = el => ({ tag: el.tagName, id: el.id || undefined, cls: (el.className || '').toString().slice(0, 60) || undefined, n: el.name || undefined, t: (el.innerText || el.value || '').trim().replace(/\s+/g, ' ').slice(0, 90), data: Object.keys(el.dataset || {}).map(k => k + '=' + String(el.dataset[k]).slice(0, 40)).join(',') || undefined, onclick: (el.getAttribute('onclick') || '').slice(0, 80) || undefined, vis: vis(el) || undefined });
+      return {
+        modal: caja === document.body ? 'body' : (caja.id || caja.className),
+        botones: [...caja.querySelectorAll('button, a.btn, input[type=submit], input[type=button]')].map(desc),
+        conceptos: [...caja.querySelectorAll('li, .list-group-item, [data-concepto], [data-id], option')].map(desc).filter(x => x.t),
+        campos: [...caja.querySelectorAll('input, select, textarea')].map(desc),
+      };
+    });
+    log('F4 modal:', modal.modal);
+    trozos('botones', modal.botones);
+    trozos('conceptos', modal.conceptos);
+    trozos('campos', modal.campos);
+    const scripts = await page.evaluate(() => [...document.scripts].map(s => s.src || s.textContent).filter(t => /gasto/i.test(t)).map(t => t.length > 200 && !/^http/.test(t) ? t.match(/[^;{}]*gasto[^;{}]*/gi)?.slice(0, 40) : t));
+    trozos('scripts', scripts);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido 4 terminado.');
+}
+
 async function correr() {
   log('Recorrido de solo lectura por VectorPOS…');
   const mapa = { fecha: new Date().toISOString(), sitios: [] };
@@ -307,4 +343,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correr, correrCaja, correrFormularios, leerPantalla, leerVisible };
+module.exports = { correr, correrCaja, correrFormularios, correrGasto, leerPantalla, leerVisible };
