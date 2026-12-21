@@ -168,6 +168,7 @@ bot.on('message', async (msg) => {
     '/diagnostico': 'diagnostico',   '/reconectar': 'reconectar',
     '/reiniciar': 'reconectar',      '/autorizar': 'autorizar',
     '/desautorizar': 'desautorizar',
+    '/graficas': 'graficas',         '/tablero': 'tablero',
   };
   const cmdBase = texto.split('@')[0].toLowerCase();
   if (SLASH_MAP[cmdBase]) texto = SLASH_MAP[cmdBase];
@@ -235,6 +236,7 @@ bot.on('message', async (msg) => {
     // Inventario: también lanza Puppeteer
     'inventario', 'esencias', 'envases', 'originales', 'réplicas',
     'restock', 'faltantes', 'balance',
+    'graficas', 'gráficas', 'grafica', 'gráfica', 'estadisticas', 'estadísticas', 'tablero', 'dashboard',
   ];
   const esComandoPOS = COMANDOS_POS.some(c => texto.toLowerCase() === c ||
     texto.toLowerCase().startsWith(c + ' ') || texto.toLowerCase().startsWith(c + ':'));
@@ -527,6 +529,8 @@ async function postIniciar() {
       { command: 'faltantes',    description: 'Faltantes por categoría' },
       { command: 'balance',      description: 'Balance crítico de inventario' },
       { command: 'gastos',        description: 'Gastos del mes' },
+      { command: 'graficas',      description: '📊 Gráficas del negocio (tablero, meta, cajeros...)' },
+      { command: 'tablero',       description: '📊 Tablero: hoy, mes, proyección y meta' },
       { command: 'redes',         description: 'Checklist de redes sociales hoy' },
       { command: 'diagnostico',    description: '🔍 Estado y diagnóstico del sistema' },
       { command: 'reconectar',    description: '🔧 Forzar reparación de VectorPOS' },

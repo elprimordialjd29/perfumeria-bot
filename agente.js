@@ -7,6 +7,7 @@ require('dotenv').config();
 const Anthropic = require('@anthropic-ai/sdk');
 const Groq = require('groq-sdk');
 const monitor = require('./monitor-pos');
+const estadisticas = require('./estadisticas');
 const db = require('./database');
 const fs = require('fs');
 const os = require('os');
@@ -65,6 +66,9 @@ Ejemplos de acción inmediata:
 Tu respuesta debe COMENZAR con la etiqueta, nada antes.
 
 ━━━ ETIQUETAS — USA UNA AL INICIO cuando necesites datos del negocio ━━━
+
+[GRAFICAS]          → todas las gráficas / estadísticas con gráficas / muéstrame gráficas del negocio
+[GRAFICA:tipo]      → UNA gráfica. tipo: tablero (resumen visual, indicadores), ventas (ventas por día vs meta), comparativo (este mes vs mes anterior), cajeros (ranking cajeros en gráfica), pagos (medios de pago en gráfica), horas (horas pico en gráfica), semana (mejores días de la semana)
 
 [REPORTE_GENERAL]   → reporte general, resumen completo, dame todo, cómo vamos, estado general, reporte matutino
 [REPORTE_HOY]       → ventas hoy, cómo vamos hoy, resumen hoy
@@ -292,6 +296,15 @@ const MENU_ACCIONES = {
   '34': '[TIKTOK_VIRAL]',
   '35': '[DIFUSION_HOY]',
   '36': '[GUION_STORIES]',
+  // ── GRÁFICAS ──
+  '37': '[GRAFICAS]',
+  '40': '[GRAFICA:tablero]',
+  '41': '[GRAFICA:ventas]',
+  '42': '[GRAFICA:comparativo]',
+  '43': '[GRAFICA:cajeros]',
+  '44': '[GRAFICA:pagos]',
+  '45': '[GRAFICA:horas]',
+  '46': '[GRAFICA:semana]',
   // ── ADMIN ──
   'r':  '[REQUERIMIENTO]',
   'R':  '[REQUERIMIENTO]',
@@ -435,12 +448,35 @@ async function procesarMensaje(texto, esAdmin = true) {
     'productos más vendidos': '[PRODUCTOS_MES]',
     'productos':      '[PRODUCTOS_MES]',
     'restock completo': '[RESTOCK_TODO]',
+    'graficas':       '[GRAFICAS]',
+    'gráficas':       '[GRAFICAS]',
+    'grafica':        '[GRAFICAS]',
+    'gráfica':        '[GRAFICAS]',
+    'estadisticas':   '[GRAFICAS]',
+    'estadísticas':   '[GRAFICAS]',
+    'tablero':        '[GRAFICA:tablero]',
+    'dashboard':      '[GRAFICA:tablero]',
   };
   if (palabrasRapidas[tLow]) {
     const accion = palabrasRapidas[tLow];
     historial.push({ role: 'user', content: texto });
     historial.push({ role: 'assistant', content: accion });
     return await ejecutarAccion(accion);
+  }
+
+  // "gráfica de cajeros", "grafico de horas pico", "estadísticas de pagos"...
+  const mGrafica = tLow.match(/^(?:la\s+|una\s+|ver\s+|muestrame\s+|muéstrame\s+)?(?:gr[aá]fic[ao]s?|estad[ií]sticas?)\s+(?:de(?:l|\s+la|\s+los|\s+las)?\s+)?(.+)$/);
+  if (mGrafica) {
+    const q = mGrafica[1];
+    const tipo =
+      /cajer|vendedor|ranking/.test(q) ? 'cajeros' :
+      /pago|efectivo|nequi|bancolombia|transfer/.test(q) ? 'pagos' :
+      /hora|pico/.test(q) ? 'horas' :
+      /semana/.test(q) ? 'semana' :
+      /anterior|compar|pasado|vs/.test(q) ? 'comparativo' :
+      /meta|venta|diari|d[ií]a/.test(q) ? 'ventas' :
+      /tablero|resumen|general|mes|hoy/.test(q) ? 'tablero' : null;
+    if (tipo) return await ejecutarAccion(`[GRAFICA:${tipo}]`);
   }
 
   // Detectar "ayer", "antier", "ayer y hoy", "antier a hoy" directamente
@@ -594,7 +630,7 @@ async function ejecutarAccion(rawOriginal) {
     let raw = rawOriginal.trim();
     if (!raw.startsWith('[')) {
       // Buscar si empieza con un tag conocido sin corchetes
-      const tagMatch = raw.match(/^(REPORTE_RANGO|REPORTE_HOY|REPORTE_MES|REPORTE_SEMANA|REPORTE_MES_ANT|REPORTE_GENERAL|INVENTARIO_CAT|INVENTARIO|RESTOCK|VENTAS_INVENTARIO|CRUCE_PRODUCTO_RANGO|CRUCE_PRODUCTO|CAJERO_HOY|CAJERO_SEM|CAJERO_MES|CAJERO_MES_ANT|CAJERO_RANGO|PRODUCTOS_MES|PRODUCTOS_HOY|MEDIOS_PAGO_HOY|MEDIOS_PAGO_MES|QUIEN_TRABAJO|RANKING_HOY|RANKING_SEM|RANKING_MES|GASTOS|CAJA|VENTAS_HORA|REQUERIMIENTO|VER_REQS|EXPORTAR_EXCEL|AGREGAR_USUARIO|VER_USUARIOS|QUITAR_USUARIO|MENU|AYUDA|CONTENIDO_HOY|CONTENIDO_SEMANA|CONTENIDO_MARCAR)[:|\]]/);
+      const tagMatch = raw.match(/^(REPORTE_RANGO|REPORTE_HOY|REPORTE_MES|REPORTE_SEMANA|REPORTE_MES_ANT|REPORTE_GENERAL|INVENTARIO_CAT|INVENTARIO|RESTOCK|VENTAS_INVENTARIO|CRUCE_PRODUCTO_RANGO|CRUCE_PRODUCTO|CAJERO_HOY|CAJERO_SEM|CAJERO_MES|CAJERO_MES_ANT|CAJERO_RANGO|PRODUCTOS_MES|PRODUCTOS_HOY|MEDIOS_PAGO_HOY|MEDIOS_PAGO_MES|QUIEN_TRABAJO|RANKING_HOY|RANKING_SEM|RANKING_MES|GASTOS|CAJA|VENTAS_HORA|REQUERIMIENTO|VER_REQS|EXPORTAR_EXCEL|AGREGAR_USUARIO|VER_USUARIOS|QUITAR_USUARIO|MENU|AYUDA|CONTENIDO_HOY|CONTENIDO_SEMANA|CONTENIDO_MARCAR|GRAFICAS|GRAFICA)[:|\]]/);
       if (tagMatch) raw = '[' + raw + (raw.includes(']') ? '' : ']');
     }
 
@@ -608,6 +644,11 @@ async function ejecutarAccion(rawOriginal) {
     if (raw.startsWith('[TIKTOK_VIRAL]')) return await ideasViralTikTok();
     if (raw.startsWith('[DIFUSION_HOY]')) return await mensajesDifusion();
     if (raw.startsWith('[GUION_STORIES]')) return await guionStories();
+    if (raw.startsWith('[GRAFICAS]')) return await respuestaGraficas(estadisticas.ORDEN_TODAS);
+    if (raw.startsWith('[GRAFICA:')) {
+      const tipo = raw.match(/\[GRAFICA:(\w+)\]/)?.[1]?.toLowerCase();
+      return await respuestaGraficas([estadisticas.ORDEN_TODAS.includes(tipo) ? tipo : 'tablero']);
+    }
     if (raw.startsWith('[CONTENIDO_MARCAR:')) {
       const red = raw.match(/\[CONTENIDO_MARCAR:(\w+)\]/)?.[1];
       if (red) return await marcarContenidoDirecto(red);
@@ -3401,6 +3442,17 @@ async function quitarUsuarioAutorizado(chatId) {
   }
 }
 
+async function respuestaGraficas(tipos) {
+  try {
+    return await estadisticas.generarGraficas(tipos);
+  } catch (e) {
+    console.error('Error gráficas:', e.message);
+    return /esperando browser/i.test(e.message)
+      ? '⏳ Estoy terminando otra consulta a VectorPOS. Pídeme las gráficas en 1 minuto.'
+      : '❌ No pude armar las gráficas: VectorPOS no respondió. Intenta de nuevo.';
+  }
+}
+
 function mensajeBienvenida() {
   return `👋 *¡Hola jefe, qué vas a hacer hoy?*\n\n` + mensajeMenu();
 }
@@ -3444,6 +3496,11 @@ function mensajeMenu() {
     `31·🔄 Plan IA  32·📤 Plan actual\n` +
     `33·🎯 Campaña clientes  34·🎵 Ideas TikTok\n` +
     `35·📢 Difusión WhatsApp  36·📲 Stories hoy\n\n` +
+
+    `📊 *GRÁFICAS*\n` +
+    `37·Todas  40·Tablero  41·Ventas vs meta\n` +
+    `42·Mes vs mes ant  43·Cajeros  44·Medios de pago\n` +
+    `45·Horas pico  46·Días de la semana\n\n` +
 
     `⚙️ *ADMIN*  R·Requerimiento  V·Ver reqs  E·Excel\n\n` +
 
