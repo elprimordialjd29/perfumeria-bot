@@ -235,7 +235,7 @@ async function prepararGasto(texto, { esAdmin = true } = {}) {
     if (/VECTORPOS|login|Timeout|timed out|net::/i.test(e.message)) return '❌ No pude abrir VectorPOS para ver los conceptos de gasto. Intenta en un minuto.';
     return '🤔 No entendí bien el gasto. Dímelo así: _registra gasto: papelera para la basura, 25 mil, en efectivo_';
   }
-  if (r.mercancia) return '📦 Eso parece *mercancía* (esencias, envases, alcohol…). Esa se registra como *factura de compra* para que sume al inventario; ese registro lo activo en el siguiente paso. Por ahora regístrala en VectorPOS → Compras.';
+  if (r.mercancia) return require('./compras').prepararCompra(texto, { esAdmin });
   if (!r.items.length) return r.falta ? `🤔 ${r.falta}` : '🤔 No encontré qué gasto registrar. Ej: _se pagó el arriendo, 1 millón por transferencia_';
   const sinValor = r.items.filter(i => !i.valor);
   if (sinValor.length) return `💬 ${r.falta || `¿Cuánto costó ${sinValor.map(i => `«${i.detalle}»`).join(' y ')}?`}\n_Repítemelo con el valor, ej: «${sinValor[0].detalle}, 25 mil»._`;
@@ -367,6 +367,7 @@ async function decidir(id, decision, { esAdmin = true } = {}) {
   if (!esAdmin) return '⛔ Solo el administrador puede registrar gastos.';
   const p = pendientes.get(id);
   if (!p) return '⌛ Ese registro ya se hizo, se canceló o venció (duran 30 min). Si falta, dímelo de nuevo.';
+  if (p.tipo === 'compra') return require('./compras').decidirCompra(id, p, decision);
   if (decision === 'no') { pendientes.delete(id); return '👌 Cancelado. No registré nada.'; }
   if (decision === 'medio') {
     const nuevo = p.items.every(i => i.medio === 'Efectivo') ? 'Tarjeta' : 'Efectivo';
@@ -392,4 +393,5 @@ async function decidir(id, decision, { esAdmin = true } = {}) {
   return l.join('\n');
 }
 
-module.exports = { pareceGasto, prepararGasto, decidir, conocimiento, interpretar, _pendientes: pendientes };
+module.exports = { pareceGasto, prepararGasto, decidir, conocimiento, interpretar, _pendientes: pendientes,
+  _util: { pesos, normal, esperar, hoyBogota, extraerJSON, pendientes } };

@@ -117,3 +117,13 @@
 - Bot: `/api/panel/historial?anio=` y `/api/panel/inventario` (inventario en filas con estado y qué comprar).
 - Informes en la página: las líneas «_Subtotal …: $…_» ya no muestran los guiones bajos.
 - Vercel producción: `dpl_DXVmznmFeBB9pAZiV4scXp4TCF2A` (antes `dpl_2HwnDLpqywPKcCzc9NJKDveK6mHy`, para volver atrás).
+
+## Registrar compras de mercancía por voz o texto (21 dic 2026, noche)
+
+- Frases como «registra compra al Caleño: 200 gramos de 9PM 40 mil y 100 envases singler 150 mil, por transferencia», «se compró un galón de alcohol a don Pepe por 38 mil» o «llegó el pedido…» arman una **factura de compra** (suma al inventario).
+- Chu busca cada producto en el catálogo de VectorPOS (Insumos), convierte kilo/galón/litro, reparte el total si solo se dijo el total, y avisa si un valor está muy lejos del costo normal.
+- Muestra el resumen con botones: «✅ Registrar compra», «🔁 medio de pago» (Efectivo → Tarjeta → Crédito) y «Cancelar». Nada se guarda sin tocar «Registrar».
+- Al registrar: elige proveedor (si no existe, VARIOS), número de factura (si no se dijo, CHU-AAMMDD-XXXX), fecha, medio de pago y cada producto; revisa lo escrito antes de guardar, acepta la confirmación de VectorPOS y comprueba la factura en la lista.
+- Si falla antes de guardar, lo dice («No se guardó nada»); si falla después de tocar «Registrar compra», pide revisar VectorPOS antes de repetir para no duplicar.
+- Un gasto que en realidad es mercancía pasa solo a compra. Aprende proveedor, medio y productos de cada compra registrada.
+- Probado completo contra una imitación de la página de compras; falta la primera prueba real (hacer una pequeña).

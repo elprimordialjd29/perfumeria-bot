@@ -450,6 +450,7 @@ async function procesarMensaje(texto, esAdmin = true) {
   const tLow = t.toLowerCase().trim();
 
   // ── Registrar gastos («se pagó el arriendo, 1 millón») — muestra resumen y pide confirmar ──
+  if (require('./compras').pareceCompra(t)) return await require('./compras').prepararCompra(t, { esAdmin });
   if (registros.pareceGasto(t)) return await registros.prepararGasto(t, { esAdmin });
 
   // ── Memoria del negocio ──
