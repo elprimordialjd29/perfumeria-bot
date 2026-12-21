@@ -822,7 +822,7 @@ ${rankingCajeros || '(sin datos)'}
 function calcularDiasRestantes() {
   const hoy = new Date();
   const ultimoDia = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate();
-  return Math.max(1, ultimoDia - hoy.getDate());
+  return Math.max(1, ultimoDia - hoy.getDate() + 1); // incluye hoy (el día sigue vendiendo)
 }
 
 function calcularPromedioNecesario(totalActual) {

@@ -992,7 +992,7 @@ async function analizarLibre(query) {
     const hoyDate = ahoraColombia();
     const diasEnMes = new Date(hoyDate.getUTCFullYear(), hoyDate.getUTCMonth() + 1, 0).getDate();
     const diasTranscurridos = hoyDate.getUTCDate();
-    const diasRestantes = Math.max(1, diasEnMes - diasTranscurridos);
+    const diasRestantes = Math.max(1, diasEnMes - diasTranscurridos + 1); // incluye hoy
 
     // ── Construir contexto de datos ──
     let ctx = `📅 Fecha: ${r.hoy} (${hoyDate.toLocaleDateString('es-CO',{weekday:'long'})})\n`;
@@ -1127,7 +1127,7 @@ async function reporteGeneral() {
     const meta  = parseInt(process.env.META_MENSUAL) || 10000000;
     const labelAyer = ayer.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
     const diasEnMes = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate();
-    const diasRestantes = Math.max(1, diasEnMes - hoy.getDate());
+    const diasRestantes = Math.max(1, diasEnMes - hoy.getDate() + 1); // incluye hoy
     const metaDiaria = Math.round(meta / diasEnMes);
     const medallas = ['🥇', '🥈', '🥉'];
 

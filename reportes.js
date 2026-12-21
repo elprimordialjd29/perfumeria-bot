@@ -150,7 +150,7 @@ async function enviarReporteMatutino() {
     const meta  = parseInt(process.env.META_MENSUAL) || 10000000;
     const labelAyer = ayer.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     const diasEnMes = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 0)).getUTCDate();
-    const diasRestantes = Math.max(1, diasEnMes - hoy.getUTCDate());
+    const diasRestantes = Math.max(1, diasEnMes - hoy.getUTCDate() + 1); // incluye hoy
     const metaDiaria = Math.round(meta / diasEnMes);
     const medallas = ['🥇', '🥈', '🥉'];
 
@@ -316,7 +316,7 @@ async function enviarReporteSemanal() {
 function calcularDiasRestantes() {
   const hoy = new Date();
   const ultimoDia = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate();
-  return Math.max(1, ultimoDia - hoy.getDate());
+  return Math.max(1, ultimoDia - hoy.getDate() + 1); // incluye hoy
 }
 
 // ──────────────────────────────────────────────

@@ -13,6 +13,7 @@ const TelegramBot = require('node-telegram-bot-api');
 const express     = require('express');
 const crypto      = require('crypto');
 const agente      = require('./agente');
+const autoprueba  = require('./autoprueba');
 const reportes    = require('./reportes');
 const historico   = require('./historico');
 const voz         = require('./voz');
@@ -184,6 +185,7 @@ bot.on('message', async (msg) => {
     '/desautorizar': 'desautorizar',
     '/graficas': 'graficas',         '/tablero': 'tablero',
     '/historico': 'historico',       '/memoria': 'qué sabes',
+    '/revisar': '__autoprueba__',
   };
   const cmdBase = texto.split('@')[0].toLowerCase();
   if (SLASH_MAP[cmdBase]) texto = SLASH_MAP[cmdBase];
@@ -195,6 +197,11 @@ bot.on('message', async (msg) => {
   if (esAdmin && texto === 'historico') {
     await bot.sendChatAction(chatId, 'typing');
     await enviarMensaje(chatId, await historico.resumenEstado());
+    return;
+  }
+
+  if (esAdmin && texto === '__autoprueba__') {
+    lanzarAutoprueba(chatId);
     return;
   }
 
@@ -543,7 +550,35 @@ async function iniciar() {
   }
 }
 
+// ── Autoprueba: Chu corre todos sus informes y reporta cuáles fallan ──
+let _autopruebaCorriendo = false;
+async function lanzarAutoprueba(chatId) {
+  if (_autopruebaCorriendo) { await enviarMensaje(chatId, '🧪 Ya estoy revisando los informes, espera el resultado.'); return; }
+  _autopruebaCorriendo = true;
+  try {
+    if (chatId) await enviarMensaje(chatId, `🧪 Voy a revisar *todos* los informes uno por uno (${autoprueba.OPCIONES.length}). Tarda varios minutos; te aviso al terminar.`);
+    const { resumen } = await autoprueba.correr(agente.procesarMensaje,
+      t => chatId && bot.sendMessage(chatId, t).catch(() => {}));
+    if (chatId) await enviarMensaje(chatId, resumen);
+  } catch (e) {
+    console.error('🧪 Autoprueba falló:', e.message);
+    if (chatId) await enviarMensaje(chatId, `🧪 La autoprueba se interrumpió: ${e.message}`);
+  } finally { _autopruebaCorriendo = false; }
+}
+
 async function postIniciar() {
+  // Autoprueba única por despliegue cuando cambia la variable AUTOPRUEBA
+  if (process.env.AUTOPRUEBA) {
+    setTimeout(async () => {
+      try {
+        const hecha = await db.leerConfig('autoprueba_hecha');
+        if (hecha === process.env.AUTOPRUEBA) return;
+        await db.guardarConfig('autoprueba_hecha', process.env.AUTOPRUEBA);
+        await lanzarAutoprueba(process.env.AUTOPRUEBA_AVISAR === '1' ? ADMIN_ID : null);
+      } catch (e) { console.error('🧪 Autoprueba al arrancar:', e.message); }
+    }, 90000);
+  }
+
   // Conectar notificador → monitor-pos puede enviar mensajes Y fotos al admin
   monitor.setNotificador(
     texto => bot.sendMessage(ADMIN_ID, texto, { parse_mode: 'Markdown' }),
