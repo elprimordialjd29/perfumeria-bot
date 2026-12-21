@@ -15,6 +15,7 @@ const crypto      = require('crypto');
 const agente      = require('./agente');
 const reportes    = require('./reportes');
 const historico   = require('./historico');
+const voz         = require('./voz');
 const db          = require('./database');
 const monitor     = require('./monitor-pos');
 const fs          = require('fs');
@@ -150,6 +151,16 @@ bot.on('message', async (msg) => {
   }
 
   let texto = textoRaw;
+
+  // ── Notas de voz: se transcriben y siguen el mismo camino que un texto ──
+  if (!texto && (msg.voice || msg.audio || msg.video_note)) {
+    await bot.sendChatAction(chatId, 'typing').catch(() => {});
+    const r = await voz.textoDeMensaje(bot, msg);
+    if (r?.error) { await bot.sendMessage(chatId, r.error, { parse_mode: 'Markdown' }).catch(() => {}); return; }
+    // Whisper pone mayúsculas y puntos ("Ventas de hoy."): se quitan para que los atajos funcionen
+    texto = r.texto.replace(/^[¿¡\s]+|[.!?¿¡\s]+$/g, '').slice(0, 4000);
+    await bot.sendMessage(chatId, `🎤 Entendí: «${texto}»`).catch(() => {});
+  }
   if (!texto) return;
 
   // Mapear comandos "/" → palabras clave
@@ -170,7 +181,7 @@ bot.on('message', async (msg) => {
     '/reiniciar': 'reconectar',      '/autorizar': 'autorizar',
     '/desautorizar': 'desautorizar',
     '/graficas': 'graficas',         '/tablero': 'tablero',
-    '/historico': 'historico',
+    '/historico': 'historico',       '/memoria': 'qué sabes',
   };
   const cmdBase = texto.split('@')[0].toLowerCase();
   if (SLASH_MAP[cmdBase]) texto = SLASH_MAP[cmdBase];
@@ -541,6 +552,7 @@ async function postIniciar() {
       { command: 'graficas',      description: '📊 Gráficas del negocio (tablero, meta, cajeros...)' },
       { command: 'tablero',       description: '📊 Tablero: hoy, mes, proyección y meta' },
       { command: 'redes',         description: 'Checklist de redes sociales hoy' },
+      { command: 'memoria',        description: '🧠 Lo que Chu sabe del negocio' },
       { command: 'historico',      description: '🗄️ Estado del histórico en PostgreSQL' },
       { command: 'diagnostico',    description: '🔍 Estado y diagnóstico del sistema' },
       { command: 'reconectar',    description: '🔧 Forzar reparación de VectorPOS' },

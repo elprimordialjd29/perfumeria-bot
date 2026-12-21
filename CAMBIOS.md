@@ -1,0 +1,49 @@
+# Cambios — diciembre 2026
+
+## Chu más inteligente
+- **Claude Opus 5.5** responde todo (antes Haiku 4.5 para conversar y Sonnet 4.6 para análisis).
+  Piensa poco para conversar (`effort: low`) y a fondo para análisis (`effort: high`).
+  Si algún día quieres otro modelo: variable `CLAUDE_MODEL` en Railway.
+- Si Claude rechaza algo por sus filtros, la API lo reintenta sola en otro modelo; si Claude
+  no responde, sigue Groq como respaldo.
+- El prompt fijo va en caché: respuestas más rápidas y más baratas.
+- SDK de Anthropic actualizado a 1.23 (API `2026-10-21`). Se arregló un error que habría roto
+  todas las respuestas con los modelos nuevos (leía `content[0]`, que ahora es el bloque de razonamiento).
+- Todo el acceso a Claude está en `ia.js`.
+
+## Notas de voz 🎤
+- Mándale un audio a Chu: lo transcribe (Whisper de Groq), te muestra «lo que entendió»
+  y lo procesa igual que si lo hubieras escrito.
+- Usa la misma `GROQ_API_KEY`. Audios de hasta 3 minutos. Archivo: `voz.js`.
+- Aprende los nombres que le enseñas para escribirlos bien.
+
+## Memoria del negocio 🧠
+- **Enseñarle:** "aprende que un perfume de 30 ml lleva 10 ml de esencia y 20 de alcohol"
+  (por texto o por voz). También aprende solo cuando le cuentas algo del negocio en una
+  conversación normal ("el de 100 lo vendemos a 90 mil") y te avisa qué guardó.
+- **Ver:** "qué sabes" o `/memoria`. **Borrar:** "olvida 3".
+- Solo el administrador puede enseñar o borrar.
+- Con el histórico activo, Chu también conoce solo cómo va el negocio: promedio diario,
+  meses, mejor día, hora pico, cajeros y medios de pago (se refresca cada 6 horas).
+- Se guarda en Supabase (tabla `config`, clave `conocimiento`). Archivo: `memoria.js`.
+
+## Gráficas en Telegram 📊
+- Opciones 37 y 40–46 del menú, `/graficas`, `/tablero`, o "gráfica de cajeros".
+- Tablero, ventas por día vs meta, mes vs mes anterior, cajeros, medios de pago, horas pico y días de la semana.
+
+## Histórico y panel web
+- `historico.js` guarda ventas por día, hora y cajero en tu PostgreSQL (con `DATABASE_URL`).
+- `panel/`: página web con todas las gráficas, KPIs, meta y tabla diaria, con clave de acceso.
+- Instalación en el servidor: `panel/servidor/instalar.sh` (ver instrucciones al inicio del archivo).
+
+## Estabilidad VectorPOS
+- Ya no se mata el navegador de una consulta en curso; el ranking de cajeros del mes hace 1 consulta (antes ~22).
+- Menos mensajes de "conexión perdida / recuperada" (máximo uno cada 4 horas por tipo).
+
+## Variables nuevas en Railway
+| Variable | Para qué | ¿Obligatoria? |
+|---|---|---|
+| `GROQ_API_KEY` | notas de voz y respaldo | sí, para voz |
+| `DATABASE_URL` | histórico, panel y "cómo va el negocio" | recomendada |
+| `PGSSL` | `true` si la base está en tu servidor | con `DATABASE_URL` |
+| `CLAUDE_MODEL` | cambiar el modelo de Claude | no |

@@ -2,7 +2,7 @@
 // 207.180.243.127) para el panel web. Sin DATABASE_URL no hace nada.
 const { Pool, types } = require('pg');
 const monitor = require('./monitor-pos');
-const { sumarDias } = require('./metricas');
+const { sumarDias, calcularMetricas } = require('./metricas');
 
 types.setTypeParser(1082, v => v);             // date   → 'YYYY-MM-DD'
 types.setTypeParser(20, v => parseInt(v, 10)); // bigint → number
@@ -215,4 +215,40 @@ async function resumenEstado() {
   }
 }
 
-module.exports = { iniciar, sincronizar, resumenEstado, prepararTablas, activo };
+// Resumen del negocio en texto, para que la IA "conozca" la tienda sin abrir VectorPOS.
+async function perfilNegocio() {
+  if (!activo()) return null;
+  await prepararTablas();
+  const hoy = monitor.fechaHoy();
+  const q = async (sql, p) => (await db().query(sql, p)).rows;
+  const [serie, cajeros, horas, meses] = await Promise.all([
+    q(`select fecha, total as "totalVentas", tickets, efectivo, bancolombia, nequi
+         from ventas_dia where fecha between $1 and $2 order by fecha`, [sumarDias(hoy, -92), hoy]),
+    q(`select cajero, sum(total)::bigint total, sum(tickets)::int tickets from ventas_cajero_dia
+         where fecha between $1 and $2 group by cajero order by total desc`, [sumarDias(hoy, -29), hoy]),
+    q(`select hora, sum(total)::bigint total from ventas_hora_dia
+         where fecha between $1 and $2 group by hora order by hora`, [sumarDias(hoy, -29), hoy]),
+    q(`select to_char(fecha, 'YYYY-MM') mes, sum(total)::bigint total from ventas_dia
+         where fecha >= (date_trunc('month', $1::date) - interval '12 months') group by 1 order by 1`, [hoy]),
+  ]);
+  if (!serie.length) return null;
+  const m = calcularMetricas({ hoy, serie, cajeros, horas, metaMensual: monitor.META_MENSUAL, generado: new Date() });
+  const $ = n => '$' + Math.round(n).toLocaleString('es-CO');
+  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const mejorDia = [...m.porDiaSemana].sort((a, b) => b.promedio - a.promedio)[0];
+  const peorDia = [...m.porDiaSemana].sort((a, b) => a.promedio - b.promedio)[0];
+  const pico = [...m.horas].sort((a, b) => b.promedio - a.promedio)[0];
+  const totalPagos = m.pagos.reduce((s, p) => s + p.valor, 0) || 1;
+  const totalCaj = cajeros.reduce((s, c) => s + c.total, 0) || 1;
+  return [
+    `Promedio de venta diaria (últimos 30 días): ${$(m.promedio30)}; ticket promedio del mes: ${$(m.ticketPromedio)}.`,
+    `Mes actual (${m.nombreMesActual}) va en ${$(m.totalMes)} (${m.pctMeta}% de la meta de ${$(m.metaMensual)}), proyección ${$(m.proyeccion)}; ${m.variacionMismaFecha >= 0 ? '+' : ''}${m.variacionMismaFecha}% vs ${m.nombreMesAnt} a la misma fecha.`,
+    meses.length ? `Ventas por mes: ${meses.map(x => `${x.mes} ${$(x.total)}`).join(', ')}.` : '',
+    mejorDia ? `Mejor día de la semana: ${DIAS[mejorDia.dia]} (${$(mejorDia.promedio)}); más flojo: ${DIAS[peorDia.dia]} (${$(peorDia.promedio)}).` : '',
+    pico ? `Hora pico: ${pico.hora}:00 (${$(pico.promedio)} promedio por día).` : '',
+    `Medios de pago del mes: ${m.pagos.map(p => `${p.nombre} ${Math.round(p.valor / totalPagos * 100)}%`).join(', ')}.`,
+    cajeros.length ? `Cajeros últimos 30 días: ${cajeros.map(c => `${c.cajero} ${$(c.total)} (${Math.round(c.total / totalCaj * 100)}%)`).join(', ')}.` : '',
+  ].filter(Boolean).join('\n');
+}
+
+module.exports = { iniciar, sincronizar, resumenEstado, prepararTablas, activo, perfilNegocio };

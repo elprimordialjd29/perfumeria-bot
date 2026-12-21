@@ -4,7 +4,8 @@
  */
 
 require('dotenv').config();
-const Anthropic = require('@anthropic-ai/sdk');
+const ia = require('./ia');
+const memoria = require('./memoria');
 const Groq = require('groq-sdk');
 const monitor = require('./monitor-pos');
 const estadisticas = require('./estadisticas');
@@ -13,7 +14,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const claude = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 // Groq es opcional — si no hay key, se usa solo Claude
 const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
 
@@ -235,7 +235,21 @@ Ejemplos de cuándo usar [ANALISIS:]:
 "crea un reporte de cajeros del mes con comparativo" → [ANALISIS:reporte cajeros mes con comparativo]
 "analiza si es bueno pedir más esencias ahora" → [ANALISIS:análisis si conviene pedir más esencias]
 "tengo $500.000 para invertir en inventario, qué compro" → [ANALISIS:inversión de $500.000 en inventario qué comprar]
-SOLO usa [ANALISIS:] cuando genuinamente no haya otra etiqueta más específica. Es el último recurso para preguntas complejas que necesitan razonamiento.`;
+SOLO usa [ANALISIS:] cuando genuinamente no haya otra etiqueta más específica. Es el último recurso para preguntas complejas que necesitan razonamiento.
+
+━━━ APRENDER DEL NEGOCIO ━━━
+Tienes memoria. Cuando el dueño te cuente un dato estable del negocio (recetas: cuántos ml de esencia, alcohol o fijador lleva cada tamaño; precios; proveedores; horarios; políticas; quién es quién; metas; nombres de productos) responde con una frase corta confirmando y agrega al final:
+[APRENDER:el dato resumido en una sola frase clara y completa]
+Ejemplos:
+"un perfume de 30 ml lleva 10 ml de esencia y 20 de alcohol" → ¡Anotado! 🧠 [APRENDER:Perfume de 30 ml = 10 ml de esencia + 20 ml de alcohol + envase de 30 ml]
+"el de 100 ml lo vendemos a 90 mil" → ¡Listo! [APRENDER:Precio de venta perfume de 100 ml: $90.000]
+"Laura abre la tienda los domingos" → Entendido. [APRENDER:Laura abre la tienda los domingos]
+No uses [APRENDER:] para preguntas ni para datos que cambian cada día (ventas, stock).
+Antes de responder, revisa lo que el dueño te ha enseñado (abajo) y úsalo: si te preguntan algo que ya sabes, respóndelo directo sin etiqueta.
+
+━━━ MENSAJES DE VOZ ━━━
+Algunos mensajes vienen de notas de voz transcritas: pueden traer errores de transcripción o palabras de relleno. Interpreta la intención (p. ej. "esensias" = esencias, "singler" puede ser "single").
+Cuando no haya etiqueta que aplique y sea una conversación, responde como un asistente experto en perfumería y en el negocio: claro, breve y útil.`;
 
 
 // ──────────────────────────────────────────────
@@ -406,6 +420,23 @@ async function procesarMensaje(texto, esAdmin = true) {
   }
 
   const tLow = t.toLowerCase().trim();
+
+  // ── Memoria del negocio ──
+  const mAprende = t.match(/^(?:chu[,\s]+)?(?:aprende|recuerda|anota|apunta|guarda)(?:\s+(?:que|esto))?\s*[:,]?\s+(.{3,})$/i);
+  if (mAprende) {
+    if (!esAdmin) return '⛔ Solo el administrador puede enseñarme cosas del negocio.';
+    const r = await memoria.aprender(mAprende[1]);
+    return r.ok ? `🧠 ¡Anotado! (dato #${r.id})\n_${mAprende[1].trim()}_` : r.motivo === 'repetido' ? '🧠 Eso ya lo sabía 😉' : '🤔 No entendí qué debo recordar.';
+  }
+  const mOlvida = tLow.match(/^(?:olvida|borra|elimina)(?:\s+el)?(?:\s+dato)?\s+#?(\d+)$/);
+  if (mOlvida) {
+    if (!esAdmin) return '⛔ Solo el administrador puede borrar datos.';
+    const d = await memoria.olvidar(mOlvida[1]);
+    return d ? `🗑️ Olvidé: _${d.texto}_` : `No encontré el dato #${mOlvida[1]}. Escribe *qué sabes* para ver la lista.`;
+  }
+  if (/^(?:qu[eé]\s+(?:sabes|has\s+aprendido|recuerdas)(?:\s+(?:del?\s+)?(?:negocio|la\s+perfumer[ií]a|la\s+tienda))?|memoria|lo\s+que\s+sabes)\??$/.test(tLow)) {
+    return memoria.mensajeLista(await memoria.listar());
+  }
 
   // Atajo directo por número de menú
   if (MENU_ACCIONES[t]) {
@@ -582,22 +613,26 @@ async function procesarMensaje(texto, esAdmin = true) {
   const r = fechasRelativas();
   const contextoFechas = `\n\nCONTEXTO ACTUAL: Hoy es ${r.hoy} (${new Date().toLocaleDateString('es-CO',{weekday:'long'})}). Ayer fue ${r.ayer}. Antier fue ${r.antier}. Esta semana va del lunes ${r.lunes} al ${r.hoy}.`;
   const restriccion = esAdmin ? '' : '\n\nNOTA: Este usuario NO es el administrador. NO uses etiquetas de administración: [AGREGAR_USUARIO], [VER_USUARIOS], [QUITAR_USUARIO], [REQUERIMIENTO], [VER_REQS], [EXPORTAR_EXCEL].';
-  const systemFull = SYSTEM_PROMPT + contextoFechas + restriccion;
+  const conocimiento = await memoria.paraPrompt().catch(() => '');
+  const systemFull = SYSTEM_PROMPT + (conocimiento ? '\n\n' + conocimiento : '') + contextoFechas + restriccion;
 
-  // ── Intentar Claude Haiku primero ──
+  // ── Claude (modelo en ia.js) ──
   try {
-    const resp = await claude.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 500,
-      system: systemFull,
+    const raw = await ia.preguntar({
+      // La parte fija va primero y en caché: más rápido y más barato
+      system: [
+        { type: 'text', text: SYSTEM_PROMPT + (conocimiento ? '\n\n' + conocimiento : ''), cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: (contextoFechas + restriccion).trim() },
+      ],
       messages: historial,
+      esfuerzo: 'low',
+      maxTokens: 4000,
     });
-    const raw = resp.content[0].text.trim();
     historial.push({ role: 'assistant', content: raw });
-    return await ejecutarAccion(raw);
+    return await ejecutarAccion(await guardarAprendizajes(raw, esAdmin));
   } catch (e) {
     if (e?.status === 429) return '⏳ Demasiadas consultas. Espera unos segundos.';
-    console.error('⚠️ Claude Haiku falló:', e?.message, '— intentando Groq...');
+    console.error('⚠️ Claude falló:', e?.message, '— intentando Groq...');
   }
 
   // ── Fallback: Groq si Claude falla ──
@@ -614,7 +649,7 @@ async function procesarMensaje(texto, esAdmin = true) {
       const raw = gr.choices[0]?.message?.content?.trim() || '';
       if (raw) {
         historial.push({ role: 'assistant', content: raw });
-        return await ejecutarAccion(raw);
+        return await ejecutarAccion(await guardarAprendizajes(raw, esAdmin));
       }
     } catch (eg) {
       console.error('⚠️ Groq también falló:', eg?.message);
@@ -623,6 +658,21 @@ async function procesarMensaje(texto, esAdmin = true) {
 
   // ── Último recurso: respuesta directa sin API ──
   return `Lo siento, no pude procesar eso ahora mismo.\n\nEscribe *menú* o / para ver qué puedo hacer por ti.`;
+}
+
+// Guarda los [APRENDER:...] que la IA haya puesto y devuelve el resto del texto.
+async function guardarAprendizajes(raw, esAdmin) {
+  const datos = [...raw.matchAll(/\[APRENDER:([^\]]+)\]/g)].map(m => m[1].trim());
+  if (!datos.length) return raw;
+  const resto = raw.replace(/\s*\[APRENDER:[^\]]+\]/g, '').trim();
+  if (!esAdmin) return resto || '🙂';
+  const nuevos = [];
+  for (const d of datos) {
+    const r = await memoria.aprender(d).catch(e => ({ ok: false, motivo: e.message }));
+    if (r.ok) nuevos.push(d);
+  }
+  const nota = nuevos.length ? `\n\n📌 _Guardado en memoria: ${nuevos.join(' · ')}_` : '';
+  return (resto || '¡Anotado!') + nota;
 }
 
 async function ejecutarAccion(rawOriginal) {
@@ -1040,17 +1090,16 @@ Reglas:
 - Máximo 800 palabras. Sé conciso pero completo.
 - Termina con 1 recomendación accionable si es relevante.`;
 
-    const resp = await claude.messages.create({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 1500,
-      system: systemAnalisis,
+    const conocimiento = await memoria.paraPrompt().catch(() => '');
+    const respuesta = await ia.preguntar({
+      system: systemAnalisis + (conocimiento ? '\n\n' + conocimiento : ''),
       messages: [{
         role: 'user',
         content: `DATOS ACTUALES DEL NEGOCIO:\n${ctx}\n\nPREGUNTA / SOLICITUD: ${query}`,
       }],
+      esfuerzo: 'high',
+      maxTokens: 16000,
     });
-
-    const respuesta = resp.content[0].text.trim();
     console.log(`✅ Análisis libre completado (${respuesta.length} chars)`);
     return respuesta;
 
@@ -1682,14 +1731,13 @@ async function checklistContenidoHoyConMenu() {
 }
 
 async function llamarIA(prompt, maxTokens = 2500) {
-  // Intenta Claude Haiku primero, cae a Groq si falla
+  // Intenta Claude primero, cae a Groq si falla
   try {
-    const resp = await claude.messages.create({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: maxTokens,
+    return await ia.preguntar({
       messages: [{ role: 'user', content: prompt }],
+      esfuerzo: 'medium',
+      maxTokens: maxTokens + 8000, // el modelo piensa antes de escribir
     });
-    return resp.content[0].text.trim();
   } catch(e) {
     if (groq) {
       const gr = await groq.chat.completions.create({
@@ -3501,6 +3549,8 @@ function mensajeMenu() {
     `37·Todas  40·Tablero  41·Ventas vs meta\n` +
     `42·Mes vs mes ant  43·Cajeros  44·Medios de pago\n` +
     `45·Horas pico  46·Días de la semana\n\n` +
+    `🧠 *MEMORIA Y VOZ*\n` +
+    `Mándame notas de voz 🎤 · "aprende que…" · "qué sabes" · "olvida 3"\n\n` +
 
     `⚙️ *ADMIN*  R·Requerimiento  V·Ver reqs  E·Excel\n\n` +
 
