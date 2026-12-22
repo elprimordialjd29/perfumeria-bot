@@ -529,88 +529,115 @@ async function correrVenta() {
 }
 
 // Recorrido 8: ENSAYO de venta con candado. Arma una cuenta en el navegador de Chu para ver cómo se
-// cambian cantidades y cómo es la pantalla de pago, pero BLOQUEA todo envío que pueda guardar, cobrar
-// o imprimir (solo deja pasar lecturas GET). Al final recarga la página: la cuenta de prueba se pierde.
-const ESCRIBE = /grabar|pagar|guardar|save|set[A-Z]|cortesia|anular|reversar|elimin|despachar|traslad|asignar|decidir|emitir|pos2fe|abrirCajon|imprimir|print|actualizar|cargarAdicional|update|marcar|logAjax|mesa2domi/i;
+// cambian cantidades y cómo es la pantalla de pago. El candado es una LISTA BLANCA: solo salen lecturas
+// (GET cuya acción empieza por get/ver/vista/mapa y archivos estáticos). Todo lo demás —guardar, pagar,
+// imprimir, websockets— se corta antes de salir. Al final se cierra el navegador: la cuenta se pierde.
+function esLecturaSegura(metodo, url) {
+  if (metodo !== 'GET') return false;
+  if (/^http:\/\/localhost/.test(url)) return false;
+  const r = (url.match(/[?&]r=([\w/]+)/) || [])[1];
+  if (!r) return !/[?&]r=/.test(url);
+  const accion = r.split('/').pop();
+  return /^(get|ver|vista|mapa)/i.test(accion) && !/imprim|print/i.test(r);
+}
 async function correrEnsayoVenta() {
   log('Recorrido 8: ensayo de venta con candado (nada se guarda)…');
   const { browser } = await monitor.crearSesionPOS();
-  const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)).replace(/\s*\n\s*/g, ' ⏎ '); for (let i = 0; i < Math.min(s.length, 9000); i += 700) log(`V8 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
+  const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)).replace(/\s*\n\s*/g, ' ⏎ '); for (let i = 0; i < Math.min(s.length, 9800); i += 700) log(`V8 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const bloqueados = [], pasaron = [];
   try {
     const app = await browser.newPage();
     await app.setViewport({ width: 1366, height: 900 });
     await monitor._loginApp(app, process.env.VECTORPOS_USER, process.env.VECTORPOS_PASS);
-    // ── Candado: desde aquí solo pasan lecturas ──
+    // ── Candado ──
+    await app.evaluateOnNewDocument(() => {
+      window.WebSocket = function () { throw new Error('candado: sin websockets'); };
+      if (navigator.sendBeacon) navigator.sendBeacon = () => false;
+    });
     await app.setRequestInterception(true);
     app.on('request', (r) => {
       const u = r.url();
-      const ruta = (u.match(/r=([\w/]+)/) || [])[1] || u.slice(0, 80);
-      if (/^http:\/\/localhost/.test(u) || r.method() !== 'GET' || ESCRIBE.test(ruta)) { bloqueados.push(`${r.method()} ${ruta}`); return r.abort('blockedbyclient'); }
+      const ruta = (u.match(/r=([\w/]+)/) || [])[1] || u.replace(/\?.*/, '').slice(-60);
+      if (!esLecturaSegura(r.method(), u)) { bloqueados.push(`${r.method()} ${ruta}`); return r.abort('blockedbyclient'); }
       if (/xhr|fetch/.test(r.resourceType())) pasaron.push(ruta);
       r.continue();
     });
     app.on('dialog', d => d.dismiss().catch(() => {}));
     await app.goto('https://app.vectorpos.com.co/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
-    await esperar(3500);
-    const ver = () => app.evaluate(() => {
-      const h = (id, n = 2500) => (document.getElementById(id)?.outerHTML || '').replace(/\s+/g, ' ').slice(0, n);
-      const visibles = [...document.querySelectorAll('.modal.show, .ui-dialog:not([style*="display: none"]), [role=dialog]')].filter(e => e.offsetParent || getComputedStyle(e).display !== 'none').map(e => (e.innerText || '').replace(/\s+/g, ' ').slice(0, 400));
-      return { mesa: document.getElementById('nombreMesa')?.innerText, pedido: h('tablaPedido'), totales: h('totalesCuenta', 1200), opciones: h('opcionesPedido', 1800), menu: h('menu-producto-pedido', 1500), ventanas: visibles };
-    });
-    trozos('inicio', await ver());
+    await esperar(4000);
 
-    // 1) Buscar y agregar ENVASE SINGLER COLOR 30ML
+    // 0) Funciones globales y nombres de funciones de la caja
+    trozos('globales', await app.evaluate(async () => {
+      const t = await (await fetch([...document.scripts].map(s => s.src).find(u => /actionComandas/.test(u)))).text();
+      const nombres = [...t.matchAll(/function\s+(\w+)\s*\(([^)]*)\)/g)].map(m => `${m[1]}(${m[2]})`);
+      const quien = (marca) => { const i = t.indexOf(marca); if (i < 0) return null; const f = t.lastIndexOf('function ', i); return t.slice(f, f + 160); };
+      return {
+        tipos: Object.fromEntries(['pedido', 'mesaEs', 'dibujarPedido', 'mostrador', 'objProductos', 'cliente', 'valorTotalCuenta', 'componenteVistaPagar', 'idFactura'].map(k => [k, typeof window[k]])),
+        agrega: quien('pedido.push(itemPedido); // guarda el producto en la lista de pedido ⏎'.replace(' ⏎', '')),
+        cantidad: [...t.matchAll(/function\s+(\w*[Cc]antidad\w*)\s*\([^)]*\)\s*\{[\s\S]{0,700}/g)].map(m => m[0]).slice(0, 4),
+        pagarVista: (() => { const i = t.indexOf('componenteVistaPagar = '); return i < 0 ? null : t.slice(i - 400, i + 2200); })(),
+        nombres,
+      };
+    }));
+
+    // 1) Buscar y elegir ENVASE SINGLER COLOR 30ML en la lista que sale bajo el buscador
     const buscar = async (texto) => {
       await app.click('#txtBuscador', { clickCount: 3 }).catch(() => {});
       await app.type('#txtBuscador', texto, { delay: 60 });
       await esperar(2000);
-      return app.evaluate(() => {
-        const vis = e => !!(e.offsetParent || e.getClientRects().length);
-        const filas = [...document.querySelectorAll('table tr, ul.ui-autocomplete li, .list-group-item')].filter(vis).map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(t => t && t.length < 120);
-        const cont = document.activeElement?.closest('div')?.parentElement;
-        return { filas: filas.slice(0, 15), html: (document.querySelector('#productos')?.innerHTML || '').replace(/\s+/g, ' ').slice(0, 1500) };
-      });
     };
-    trozos('busca singler', await buscar('SINGLER COLOR'));
-    const clicProducto = (nombre) => app.evaluate((n) => {
-      const b = [...document.querySelectorAll('#productos button, #productos tr, #productos [data-id]')].find(e => (e.innerText || '').replace(/\s+/g, ' ').trim().startsWith(n));
-      if (!b) return null;
-      b.click();
-      return (b.outerHTML || '').replace(/\s+/g, ' ').slice(0, 500);
+    const elegir = (nombre) => app.evaluate((n) => {
+      const vis = e => !!(e.offsetParent || e.getClientRects().length);
+      const filas = [...document.querySelectorAll('tr, li, button, a, div')].filter(e => vis(e) && !e.closest('#tablaPedido') && (e.innerText || '').replace(/\s+/g, ' ').trim().startsWith(n))
+        .sort((a, b) => a.innerText.length - b.innerText.length);
+      const f = filas[0];
+      if (!f) return null;
+      const antes = Array.isArray(window.pedido) ? window.pedido.length : -1;
+      const contenedor = f.closest('table, ul, div[id]');
+      f.click();
+      return { clicEn: f.outerHTML.replace(/\s+/g, ' ').slice(0, 700), contenedor: contenedor ? `${contenedor.tagName}#${contenedor.id}.${contenedor.className}` : null, antes };
     }, nombre);
-    trozos('clic singler', await clicProducto('ENVASE SINGLER COLOR 30ML'));
+    const ver = () => app.evaluate(() => ({
+      pedido: (window.pedido || []).map(i => ({ codigo: i.codigo, nombre: i.nombre, cantidad: i.cantidad, valor: i.valor, valorBase: i.valorBase })),
+      tabla: (document.querySelector('#tablaPedido tbody')?.innerHTML || '').replace(/\s+/g, ' ').slice(0, 1500),
+      totales: (document.getElementById('totalesCuenta')?.innerText || '').replace(/\s+/g, ' '),
+      opciones: [...document.querySelectorAll('#opcionesPedido button')].map(b => `${b.id}|${(b.innerText || b.title || '').trim()}`),
+      ventanas: [...document.querySelectorAll('.modal.show, .ui-dialog')].filter(e => getComputedStyle(e).display !== 'none').map(e => (e.innerText || '').replace(/\s+/g, ' ').slice(0, 300)),
+    }));
+    await buscar('SINGLER COLOR');
+    trozos('elige singler', await elegir('ENVASE SINGLER COLOR 30ML'));
     await esperar(1500);
     trozos('tras singler', await ver());
 
-    // 2) Una esencia por gramos (9PM): ¿pide cantidad?
-    trozos('busca 9PM', await buscar('9PM'));
-    trozos('clic 9PM', await clicProducto('9PM'));
+    // 2) Esencia por gramos
+    await buscar('9PM');
+    trozos('elige 9PM', await elegir('9PM 350').then(r => r || elegir('9PM')));
     await esperar(1500);
     trozos('tras 9PM', await ver());
 
-    // 3) Tocar la línea del pedido para ver cómo se cambia la cantidad
-    const linea = await app.evaluate(() => { const tr = document.querySelector('#tablaPedido tbody tr:last-child'); if (!tr) return null; (tr.querySelector('td') || tr).click(); return tr.outerHTML.replace(/\s+/g, ' ').slice(0, 900); });
-    trozos('linea', linea);
+    // 3) Tocar la última línea para ver el menú de cantidad
+    trozos('linea', await app.evaluate(() => { const tr = [...document.querySelectorAll('#tablaPedido tbody tr')].pop(); if (!tr) return null; const td = tr.querySelector('td:nth-child(2)') || tr; td.click(); return tr.outerHTML.replace(/\s+/g, ' ').slice(0, 900); }));
     await esperar(1200);
-    trozos('menu linea', await ver());
+    trozos('menu linea', await app.evaluate(() => ({
+      menu: (document.getElementById('menu-producto-pedido')?.outerHTML || '').replace(/\s+/g, ' ').slice(0, 2500),
+      ventanas: [...document.querySelectorAll('.modal.show, .ui-dialog')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.outerHTML.replace(/\s+/g, ' ').slice(0, 1500)),
+    })));
+    await app.keyboard.press('Escape').catch(() => {});
 
-    // 4) Abrir la vista de pago (no se paga: el botón final queda bloqueado por el candado y no se toca)
-    const pagar = await app.evaluate(() => {
-      const b = [...document.querySelectorAll('#opcionesPedido button, button')].find(e => /^\s*(pagar|cobrar|facturar)\s*$/i.test(e.innerText || '') && (e.offsetParent || e.getClientRects().length));
-      if (!b) return null; b.click(); return b.outerHTML.replace(/\s+/g, ' ').slice(0, 400);
-    });
-    trozos('boton pagar', pagar);
-    await esperar(2500);
-    trozos('vista pagar', await app.evaluate(() => (document.getElementById('vistaPagar')?.innerHTML || '').replace(/\s+/g, ' ').slice(0, 9000)));
+    // 4) Abrir la vista de pago (el envío del pago queda cortado por el candado; no se toca «pagar» final)
+    trozos('boton pagar', await app.evaluate(() => {
+      const b = [...document.querySelectorAll('#opcionesPedido button, #pedido button')].find(e => /pag|cobr|factur/i.test(`${e.id} ${e.innerText} ${e.title}`));
+      if (!b) return null; b.click(); return b.outerHTML.replace(/\s+/g, ' ').slice(0, 500);
+    }));
+    await esperar(3000);
     trozos('vista pagar texto', await app.evaluate(() => (document.getElementById('vistaPagar')?.innerText || '').replace(/\s+/g, ' ').slice(0, 1500)));
-    // Código del componente de pago (ya cargado), para saber qué arma objPOST
-    trozos('codigo pago', await app.evaluate(async () => {
-      const fuentes = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.includes(location.host) && /\.js/.test(u) && /pag|pay|medio|vista/i.test(u));
+    trozos('vista pagar botones', await app.evaluate(() => [...document.querySelectorAll('#vistaPagar button, #vistaPagar input, #vistaPagar select')].map(e => `${e.tagName}#${e.id}.${e.className}|${(e.innerText || e.value || e.placeholder || '').trim().slice(0, 40)}`)));
+    trozos('codigo objPOST', await app.evaluate(async () => {
+      const urls = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.includes(location.host) && /\.js/.test(u));
       const out = [];
-      for (const u of fuentes.slice(0, 6)) { try { const t = await (await fetch(u)).text(); const i = t.indexOf('objPOST'); out.push(`/* ${u} */ ` + (i >= 0 ? t.slice(Math.max(0, i - 2500), i + 2500) : t.slice(0, 800))); } catch { /* nada */ } }
-      return { fuentes, out };
+      for (const u of urls) { try { const t = await (await fetch(u)).text(); let i = -1, n = 0; while ((i = t.indexOf('objPOST', i + 1)) >= 0 && n < 2) { if (/objPOST\s*[=:]/.test(t.slice(i, i + 12))) { out.push(`/* ${u.split('/').pop()} */ ` + t.slice(Math.max(0, i - 600), i + 2400)); n++; } } } catch { /* nada */ } }
+      return out.slice(0, 3);
     }));
   } finally {
     trozos('BLOQUEADOS (no salieron)', bloqueados);
@@ -643,4 +670,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+module.exports = { esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
