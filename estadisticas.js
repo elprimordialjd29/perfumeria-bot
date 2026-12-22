@@ -112,7 +112,7 @@ const ANALISIS = {
       `Hoy: *${p(m.totalHoy)}* (${m.ticketsHoy} tickets)\n` +
       `Mes: *${p(m.totalMes)}* — ${m.pctMeta}% de la meta\n` +
       `Proyección: *${p(m.proyeccion)}* ${m.proyeccion >= m.metaMensual ? '✅ alcanza la meta' : '⚠️ no alcanza'}\n` +
-      `${vaBien ? '🟢 Vas por encima del ritmo necesario.' : `🔴 Vas debajo del ritmo: para cumplir necesitas ${p(Math.max(0, (m.metaMensual - m.totalMes) / Math.max(1, m.diasMes - m.diaActual + 1)))} por día de aquí en adelante.`}`;
+      `${vaBien ? '🟢 Vas por encima del ritmo necesario.' : `🔴 Vas debajo del ritmo: para cumplir necesitas ${p(m.metaHoy)} por día de aquí en adelante (se recalcula cada día con el cierre).`}`;
   },
   ventas: m => `📈 *Ventas por día*\n` +
     `${m.diasSobreMeta30} de los últimos 30 días llegaron a la meta diaria (${p(m.metaDiaria)}).\n` +

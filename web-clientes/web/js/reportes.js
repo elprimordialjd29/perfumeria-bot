@@ -127,7 +127,8 @@ export async function vistaReportes(h, avisar) {
 
   // ── Cifras y gráficas ──
   function pintar(m) {
-    const necesario = Math.max(0, (m.metaMensual - m.totalMes) / Math.max(1, m.diasMes - m.diaActual + 1));
+    // Meta de hoy: lo que faltaba al cierre de ayer ÷ días que quedan. Fija en el día; se recalcula tras cada cierre.
+    const necesario = m.metaHoy ?? Math.max(0, (m.metaMensual - (m.totalMes - m.totalHoy)) / Math.max(1, m.diasMes - m.diaActual + 1));
     const pct = Math.min(100, m.pctMeta);
     const ritmo = (m.diaActual / m.diasMes) * 100;
     const tile = (titulo, valor, detalle, extra, clase = '') => h('div', { class: `kpi ${clase}` },
@@ -141,7 +142,7 @@ export async function vistaReportes(h, avisar) {
         h('p', { class: `comparacion ${m.variacionMismaFecha >= 0 ? 'bien' : 'alerta'}` },
           h('strong', {}, varTxt), ` vs ${m.nombreMesAnt} a la misma fecha (${pesos(m.antMismaFecha)}) · ${m.nombreMesAnt} cerró en ${pesos(m.totalMesAnt)}`)], 'principal'),
       tile('Hoy', pesos(m.totalHoy), m.ticketsHoy ? `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}` : 'Caja abierta · se cuenta en vivo'),
-      tile('Necesario por día', pesos(necesario), `${m.diasMes - m.diaActual + 1} días quedan, contando hoy`),
+      tile('Meta de hoy', pesos(necesario), `${m.diasMes - m.diaActual + 1} días quedan, contando hoy · se recalcula sola tras cada cierre`),
       tile('Si seguimos a este ritmo', pesos(m.proyeccion),
         `Así cerraría ${m.nombreMesActual}: promedio de ${pesos(m.proyeccion / m.diasMes)} por día × ${m.diasMes} días. `
           + (m.proyeccion >= m.metaMensual ? '✓ Alcanza la meta' : `Quedarían faltando ${pesos(m.metaMensual - m.proyeccion)} para la meta`),

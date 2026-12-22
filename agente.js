@@ -2408,7 +2408,9 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
     const fp = monitor.formatPesos;
     const meta = parseInt(process.env.META_MENSUAL) || 10000000;
     const diasEnMes = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-    const metaDiaria = Math.round(meta / diasEnMes);
+    // Meta del día: lo que faltaba al cierre de ayer ÷ días que quedan (se recalcula tras cada cierre)
+    let metaDiaria = Math.round(meta / diasEnMes);
+    try { const e = require('./estadisticas'); const { datos } = await e.obtenerDatosRapido(); const mm = e.calcularMetricas(datos); if (mm.metaHoy) metaDiaria = mm.metaHoy; } catch { /* queda la fija */ }
     const filtro = filtroCajero.toLowerCase().trim();
 
     const esDiaUnico = desde === hasta;

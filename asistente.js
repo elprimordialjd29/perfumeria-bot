@@ -227,13 +227,14 @@ async function briefing({ esperar = false, alInstante = false } = {}) {
   const m = est().calcularMetricas(datos);
   const diasQuedan = Math.max(1, m.diasMes - m.diaActual + 1);
   const faltaMes = Math.max(0, m.metaMensual - m.totalMes);
+  const metaHoy = m.metaHoy ?? Math.round(m.metaDiaria);
   const meta = {
     mes: m.nombreMesActual, dia: m.diaActual, diasMes: m.diasMes, diasQuedan,
-    hoy: m.totalHoy, ventasHoy: m.ticketsHoy, metaDiaria: Math.round(m.metaDiaria),
-    faltaHoy: Math.max(0, Math.round(m.metaDiaria - m.totalHoy)),
-    pctHoy: m.metaDiaria ? Math.round(m.totalHoy / m.metaDiaria * 100) : 0,
+    hoy: m.totalHoy, ventasHoy: m.ticketsHoy, metaDiaria: metaHoy, metaBase: Math.round(m.metaDiaria),
+    faltaHoy: Math.max(0, Math.round(metaHoy - m.totalHoy)),
+    pctHoy: metaHoy ? Math.round(m.totalHoy / metaHoy * 100) : 0,
     totalMes: m.totalMes, metaMensual: m.metaMensual, pctMes: m.pctMeta,
-    faltaMes: Math.round(faltaMes), necesarioDia: Math.round(faltaMes / diasQuedan),
+    faltaMes: Math.round(faltaMes), necesarioDia: metaHoy,
     deberiaIr: Math.round(m.diaActual / m.diasMes * 100),
     proyeccion: Math.round(m.proyeccion), alcanza: m.proyeccion >= m.metaMensual,
   };
