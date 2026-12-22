@@ -590,43 +590,54 @@ async function correrEnsayoVenta() {
       opciones: [...document.querySelectorAll('#opcionesPedido button, #opcionesPedido a')].map(b => `${b.tagName}#${b.id}.${b.className}|${(b.innerText || b.title || '').trim()}`),
       ventanas: [...document.querySelectorAll('.modal.show, .ui-dialog')].filter(e => getComputedStyle(e).display !== 'none').map(e => (e.innerText || '').replace(/\s+/g, ' ').slice(0, 300)),
     }));
+    const modalVisible = () => app.evaluate(() => [...document.querySelectorAll('.modal.show, .ui-dialog')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.outerHTML.replace(/\s+/g, ' ').slice(0, 2400)));
+    // Lista de precios: elige la opción «Base»
+    const elegirBase = async () => {
+      const html = await modalVisible();
+      const ok = await app.evaluate(() => {
+        const m = [...document.querySelectorAll('.modal.show')].find(e => /LISTA DE PRECIOS/i.test(e.innerText || ''));
+        if (!m) return 'sin ventana';
+        const b = [...m.querySelectorAll('button, a, li, tr, div')].filter(e => /^\s*Base\b/i.test(e.innerText || '')).sort((x, y) => x.innerText.length - y.innerText.length)[0];
+        if (!b) return 'sin opción Base';
+        b.setAttribute('data-chu', 'base'); return 'ok:' + b.outerHTML.replace(/\s+/g, ' ').slice(0, 300);
+      });
+      if (ok.startsWith('ok')) await app.click('[data-chu="base"]').catch(() => {});
+      await esperar(800);
+      return { html, ok };
+    };
     await buscar('SINGLER COLOR');
     trozos('elige singler', await elegir('ENVASE SINGLER COLOR 30ML'));
-    await esperar(1500);
-    trozos('tras singler', await ver());
-
-    // 2) Esencia por gramos
+    await esperar(1200);
+    trozos('lista precios singler', await elegirBase());
     await buscar('9PM');
     trozos('elige 9PM', await elegir('9PM'));
-    await esperar(1500);
-    trozos('tras 9PM', await ver());
+    await esperar(1200);
+    trozos('lista precios 9PM', await elegirBase());
 
-    // 3) Tocar la última línea para ver el menú de cantidad
-    const celdas = await app.$$('#tablaPedido tbody tr:last-child td');
-    trozos('linea', { celdas: celdas.length });
-    if (celdas[0]) await celdas[0].click();
+    // Cantidad: botón del medio de la última línea → teclado → 30 → Enter
+    const btnCant = await app.$('#tablaPedido tbody tr:last-child button.btnCantidad:not(.addCant):not(.delCant)');
+    trozos('boton cantidad', { hay: !!btnCant });
+    if (btnCant) await btnCant.click();
+    await esperar(1200);
+    trozos('teclado cantidad', await modalVisible());
+    await app.keyboard.type('30', { delay: 80 });
+    await app.keyboard.press('Enter');
     await esperar(1500);
-    trozos('menu linea', await app.evaluate(() => ({
-      menu: (document.getElementById('menu-producto-pedido')?.outerHTML || '').replace(/\s+/g, ' ').slice(0, 2500),
-      cantidad: (document.getElementById('cantidad')?.outerHTML || '').replace(/\s+/g, ' ').slice(0, 2500),
-      ventanas: [...document.querySelectorAll('.modal.show, .ui-dialog')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.outerHTML.replace(/\s+/g, ' ').slice(0, 2500)),
-    })));
-    await app.keyboard.press('Escape').catch(() => {});
+    trozos('tras cantidad', await ver());
 
-    // 4) Abrir la vista de pago (el envío del pago queda cortado por el candado; no se toca «pagar» final)
-    trozos('boton pagar', await app.evaluate(() => {
-      const b = [...document.querySelectorAll('#opcionesPedido button, #pedido button')].find(e => /pag|cobr|factur/i.test(`${e.id} ${e.innerText} ${e.title}`));
-      if (!b) return null; b.click(); return b.outerHTML.replace(/\s+/g, ' ').slice(0, 500);
-    }));
-    await esperar(3000);
+    // Cobro: clic real en «Pagar» → BANCOLOMBIA → Total Pagar. NO se toca el botón final.
+    const pagar = (await app.$$('#opcionesPedido button')).length ? await app.evaluateHandle(() => [...document.querySelectorAll('#opcionesPedido button')].find(b => /^\s*Pagar\s*$/i.test(b.innerText))) : null;
+    trozos('pagar habilitado', pagar ? await pagar.evaluate(b => !b.disabled) : null);
+    if (pagar) await pagar.asElement()?.click();
+    await esperar(2500);
+    await app.click('#vistaPagar #mpbtn4').catch(e => trozos('mp error', e.message));
+    await esperar(800);
+    await app.click('#vistaPagar #btnTotalPagar').catch(e => trozos('total error', e.message));
+    await esperar(1000);
     trozos('vista pagar texto', await app.evaluate(() => (document.getElementById('vistaPagar')?.innerText || '').replace(/\s+/g, ' ').slice(0, 1500)));
-    trozos('vista pagar botones', await app.evaluate(() => [...document.querySelectorAll('#vistaPagar button, #vistaPagar input, #vistaPagar select')].map(e => `${e.tagName}#${e.id}.${e.className}|${(e.innerText || e.value || e.placeholder || '').trim().slice(0, 40)}`)));
-    trozos('codigo objPOST', await app.evaluate(async () => {
-      const urls = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.includes(location.host) && /\.js/.test(u));
-      const out = [];
-      for (const u of urls) { try { const t = await (await fetch(u)).text(); let i = -1, n = 0; while ((i = t.indexOf('objPOST', i + 1)) >= 0 && n < 2) { if (/objPOST\s*[=:]/.test(t.slice(i, i + 12))) { out.push(`/* ${u.split('/').pop()} */ ` + t.slice(Math.max(0, i - 600), i + 2400)); n++; } } } catch { /* nada */ } }
-      return out.slice(0, 3);
-    }));
+    trozos('botones finales', await app.evaluate(() => [...document.querySelectorAll('#vistaPagar button')].filter(b => b.offsetParent).filter(b => /pagar|btnConPropina|btnSinPropina|listaPago/i.test(`${b.className} ${b.innerText}`)).map(b => `${b.id}.${b.className}|${b.disabled ? 'desact' : 'act'}|${b.innerText.replace(/\s+/g, ' ')}`)));
+    trozos('lista pagos', await app.evaluate(() => (document.getElementById('listaPago')?.outerHTML || '').replace(/\s+/g, ' ').slice(0, 1500)));
+    trozos('switch FE', await app.evaluate(() => [...document.querySelectorAll('#vistaPagar input[type=checkbox], #vistaPagar [id*=FE], #vistaPagar [class*=FE], #vistaPagar [class*=electr]')].map(e => `${e.tagName}#${e.id}.${e.className}|${e.checked}|${(e.closest('label,div')?.innerText || '').replace(/\s+/g, ' ').slice(0, 80)}`)));
   } finally {
     trozos('BLOQUEADOS (no salieron)', bloqueados);
     trozos('lecturas que pasaron', [...new Set(pasaron)]);
