@@ -567,42 +567,27 @@ async function correrEnsayoVenta() {
     await app.goto('https://app.vectorpos.com.co/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
     await esperar(4000);
 
-    // 0) Funciones globales y nombres de funciones de la caja
-    trozos('globales', await app.evaluate(async () => {
-      const t = await (await fetch([...document.scripts].map(s => s.src).find(u => /actionComandas/.test(u)))).text();
-      const nombres = [...t.matchAll(/function\s+(\w+)\s*\(([^)]*)\)/g)].map(m => `${m[1]}(${m[2]})`);
-      const quien = (marca) => { const i = t.indexOf(marca); if (i < 0) return null; const f = t.lastIndexOf('function ', i); return t.slice(f, f + 160); };
-      return {
-        tipos: Object.fromEntries(['pedido', 'mesaEs', 'dibujarPedido', 'mostrador', 'objProductos', 'cliente', 'valorTotalCuenta', 'componenteVistaPagar', 'idFactura'].map(k => [k, typeof window[k]])),
-        agrega: quien('pedido.push(itemPedido); // guarda el producto en la lista de pedido ⏎'.replace(' ⏎', '')),
-        cantidad: [...t.matchAll(/function\s+(\w*[Cc]antidad\w*)\s*\([^)]*\)\s*\{[\s\S]{0,700}/g)].map(m => m[0]).slice(0, 4),
-        pagarVista: (() => { const i = t.indexOf('componenteVistaPagar = '); return i < 0 ? null : t.slice(i - 400, i + 2200); })(),
-        nombres,
-      };
-    }));
-
     // 1) Buscar y elegir ENVASE SINGLER COLOR 30ML en la lista que sale bajo el buscador
     const buscar = async (texto) => {
       await app.click('#txtBuscador', { clickCount: 3 }).catch(() => {});
       await app.type('#txtBuscador', texto, { delay: 60 });
       await esperar(2000);
     };
-    const elegir = (nombre) => app.evaluate((n) => {
-      const vis = e => !!(e.offsetParent || e.getClientRects().length);
-      const filas = [...document.querySelectorAll('tr, li, button, a, div')].filter(e => vis(e) && !e.closest('#tablaPedido') && (e.innerText || '').replace(/\s+/g, ' ').trim().startsWith(n))
-        .sort((a, b) => a.innerText.length - b.innerText.length);
-      const f = filas[0];
-      if (!f) return null;
-      const antes = Array.isArray(window.pedido) ? window.pedido.length : -1;
-      const contenedor = f.closest('table, ul, div[id]');
-      f.click();
-      return { clicEn: f.outerHTML.replace(/\s+/g, ' ').slice(0, 700), contenedor: contenedor ? `${contenedor.tagName}#${contenedor.id}.${contenedor.className}` : null, antes };
-    }, nombre);
+    // Elige en el menú del autocompletado la opción cuyo nombre es EXACTO (clic real con el ratón)
+    const elegir = async (nombre) => {
+      const items = await app.$$('ul.ui-autocomplete li.ui-menu-item');
+      const textos = [];
+      for (const it of items) {
+        const t = await it.evaluate(e => (e.querySelector('.flex-column')?.childNodes[0]?.textContent || e.innerText || '').trim());
+        textos.push(t);
+        if (t === nombre) { await it.click(); return { elegido: t, opciones: textos }; }
+      }
+      return { elegido: null, opciones: textos };
+    };
     const ver = () => app.evaluate(() => ({
-      pedido: (window.pedido || []).map(i => ({ codigo: i.codigo, nombre: i.nombre, cantidad: i.cantidad, valor: i.valor, valorBase: i.valorBase })),
-      tabla: (document.querySelector('#tablaPedido tbody')?.innerHTML || '').replace(/\s+/g, ' ').slice(0, 1500),
+      filas: [...document.querySelectorAll('#tablaPedido tbody tr')].map(tr => tr.outerHTML.replace(/\s+/g, ' ').slice(0, 900)),
       totales: (document.getElementById('totalesCuenta')?.innerText || '').replace(/\s+/g, ' '),
-      opciones: [...document.querySelectorAll('#opcionesPedido button')].map(b => `${b.id}|${(b.innerText || b.title || '').trim()}`),
+      opciones: [...document.querySelectorAll('#opcionesPedido button, #opcionesPedido a')].map(b => `${b.tagName}#${b.id}.${b.className}|${(b.innerText || b.title || '').trim()}`),
       ventanas: [...document.querySelectorAll('.modal.show, .ui-dialog')].filter(e => getComputedStyle(e).display !== 'none').map(e => (e.innerText || '').replace(/\s+/g, ' ').slice(0, 300)),
     }));
     await buscar('SINGLER COLOR');
@@ -612,16 +597,19 @@ async function correrEnsayoVenta() {
 
     // 2) Esencia por gramos
     await buscar('9PM');
-    trozos('elige 9PM', await elegir('9PM 350').then(r => r || elegir('9PM')));
+    trozos('elige 9PM', await elegir('9PM'));
     await esperar(1500);
     trozos('tras 9PM', await ver());
 
     // 3) Tocar la última línea para ver el menú de cantidad
-    trozos('linea', await app.evaluate(() => { const tr = [...document.querySelectorAll('#tablaPedido tbody tr')].pop(); if (!tr) return null; const td = tr.querySelector('td:nth-child(2)') || tr; td.click(); return tr.outerHTML.replace(/\s+/g, ' ').slice(0, 900); }));
-    await esperar(1200);
+    const celdas = await app.$$('#tablaPedido tbody tr:last-child td');
+    trozos('linea', { celdas: celdas.length });
+    if (celdas[0]) await celdas[0].click();
+    await esperar(1500);
     trozos('menu linea', await app.evaluate(() => ({
       menu: (document.getElementById('menu-producto-pedido')?.outerHTML || '').replace(/\s+/g, ' ').slice(0, 2500),
-      ventanas: [...document.querySelectorAll('.modal.show, .ui-dialog')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.outerHTML.replace(/\s+/g, ' ').slice(0, 1500)),
+      cantidad: (document.getElementById('cantidad')?.outerHTML || '').replace(/\s+/g, ' ').slice(0, 2500),
+      ventanas: [...document.querySelectorAll('.modal.show, .ui-dialog')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.outerHTML.replace(/\s+/g, ' ').slice(0, 2500)),
     })));
     await app.keyboard.press('Escape').catch(() => {});
 
