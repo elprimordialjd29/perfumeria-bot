@@ -615,42 +615,36 @@ async function correrEnsayoVenta() {
     await esperar(1200);
     trozos('lista precios 9PM', await elegirBase());
 
-    // Cantidad: botón del medio → teclado en #cantidad → escribir 30 → Enter. Si no abre, botón «+».
-    const btnCant = await app.$('#tablaPedido tbody tr:last-child button.btnCantidad:not(.addCant):not(.delCant)');
-    if (btnCant) await btnCant.click();
+    // ¿Qué tapa los botones? (elemento que recibe el clic en el centro del botón)
+    const tapa = (sel) => app.evaluate((q) => { const b = document.querySelector(q); if (!b) return 'no existe'; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { rect: [r.x, r.y, r.width, r.height].map(Math.round), recibe: e ? `${e.tagName}#${e.id}.${String(e.className).slice(0, 60)}` : null, mismo: e === b || b.contains(e) }; }, sel);
+    trozos('tapa +', await tapa('#tablaPedido tbody tr:last-child button.addCant'));
+    // Cantidad con clic directo: botón del medio → teclado
+    await app.evaluate(() => document.querySelector('#tablaPedido tbody tr:last-child button.btnCantidad:not(.addCant):not(.delCant)')?.click());
     const abrio = await app.waitForSelector('#cantidad .modal.show input.form-control', { visible: true, timeout: 5000 }).then(() => true).catch(() => false);
     trozos('teclado abrió', abrio);
     if (abrio) {
-      await app.evaluate(() => { const i = document.querySelector('#cantidad .modal.show input.form-control'); i.disabled = false; i.value = ''; });
-      await app.type('#cantidad .modal.show input.form-control', '30', { delay: 60 });
-      await app.keyboard.press('Enter');
+      await app.evaluate(() => {
+        const m = document.querySelector('#cantidad .modal.show');
+        for (const d of ['3', '0', 'Enter']) [...m.querySelectorAll('button.teclado')].find(b => String(b.dataset.dato) === d)?.click();
+      });
     } else {
-      for (let k = 1; k < 30; k++) { await app.click('#tablaPedido tbody tr:last-child button.addCant'); await esperar(60); }
+      trozos('mas directo', await app.evaluate(() => { const b = document.querySelector('#tablaPedido tbody tr:last-child button.addCant'); b?.click(); return document.querySelector('#tablaPedido tbody tr:last-child button.btnCantidad:not(.addCant):not(.delCant)')?.innerText; }));
     }
     await app.waitForFunction(() => !document.querySelector('.modal.show, .modal-backdrop'), { timeout: 5000 }).catch(() => {});
     await esperar(600);
     trozos('tras cantidad', await app.evaluate(() => ({
       filas: [...document.querySelectorAll('#tablaPedido tbody tr')].map(tr => [...tr.querySelectorAll('button.btnCantidad:not(.addCant):not(.delCant), td:nth-child(2), button.btnValor')].map(e => e.innerText.trim()).join(' | ')),
       totales: (document.getElementById('totalesCuenta')?.innerText || '').replace(/\s+/g, ' '),
-      ventanas: [...document.querySelectorAll('.modal.show')].map(e => (e.innerText || '').replace(/\s+/g, ' ').slice(0, 200)),
     })));
 
-    // Cobro: «Pagar» → medio BANCOLOMBIA (botón visible) → Total Pagar. NO se toca el botón final.
-    trozos('pagar', await app.evaluate(() => { const b = [...document.querySelectorAll('#opcionesPedido button')].find(x => /^\s*Pagar\s*$/i.test(x.innerText)); if (!b) return null; const d = b.disabled; b.click(); return { desactivado: d }; }));
+    // Cobro con clics directos: Pagar → BANCOLOMBIA → Total Pagar → Enter del teclado de pago. NO el botón final.
+    await app.evaluate(() => [...document.querySelectorAll('#opcionesPedido button')].find(x => /^\s*Pagar\s*$/i.test(x.innerText))?.click());
     await app.waitForFunction(() => [...document.querySelectorAll('#vistaPagar .bntMp')].some(b => b.offsetParent), { timeout: 12000 }).catch(e => trozos('espera vista', e.message));
-    const mps = await app.evaluate(() => [...document.querySelectorAll('#vistaPagar .bntMp')].map((b, i) => { b.setAttribute('data-chu-mp', String(i)); return `${i}:${b.id}:${b.offsetParent ? 'vis' : 'oculto'}:${b.innerText.trim()}:${b.closest('[id]')?.id}`; }));
-    trozos('medios', mps);
-    const iBanco = mps.findIndex(t => /:vis:BANCOLOMBIA/i.test(t));
-    if (iBanco >= 0) await app.click(`[data-chu-mp="${iBanco}"]`);
-    await esperar(1000);
-    trozos('tras medio', await app.evaluate(() => (document.getElementById('vistaPagar')?.innerText || '').replace(/\s+/g, ' ').slice(0, 900)));
-    const total = await app.evaluateHandle(() => [...document.querySelectorAll('#vistaPagar #btnTotalPagar')].find(b => b.offsetParent));
-    if (total.asElement()) await total.asElement().click();
-    await esperar(1000);
-    trozos('tras total', await app.evaluate(() => ({
-      texto: (document.getElementById('vistaPagar')?.innerText || '').replace(/\s+/g, ' ').slice(0, 900),
-      finales: [...document.querySelectorAll('#vistaPagar button')].filter(b => b.offsetParent && /Pagar en|btnConPropina|btnSinPropina|btnPagar/i.test(`${b.id} ${b.className} ${b.innerText}`)).map(b => `${b.id}.${b.className}|${b.disabled ? 'desact' : 'act'}|${b.innerText.replace(/\s+/g, ' ')}`),
-    })));
+    trozos('tapa medio', await tapa('#vistaPagar #mpbtn4'));
+    const paso = async (nombre, fn) => { await app.evaluate(fn); await esperar(900); trozos(nombre, await app.evaluate(() => ({ texto: (document.getElementById('vistaPagar')?.innerText || '').replace(/\s+/g, ' ').slice(0, 500), finales: [...document.querySelectorAll('#vistaPagar button')].filter(b => b.offsetParent && /Pagar en|Pagar\b/i.test(b.innerText) && !/Total Pagar/.test(b.innerText)).map(b => `${b.id}.${b.className}|${b.disabled ? 'desact' : 'act'}|${b.innerText.replace(/\s+/g, ' ')}`), lista: (document.getElementById('listaPago')?.innerText || '').replace(/\s+/g, ' ').slice(0, 300) }))); };
+    await paso('tras medio', () => [...document.querySelectorAll('#vistaPagar .bntMp')].find(b => b.offsetParent && /BANCOLOMBIA/i.test(b.innerText))?.click());
+    await paso('tras total', () => [...document.querySelectorAll('#vistaPagar #btnTotalPagar')].find(b => b.offsetParent)?.click());
+    await paso('tras enter', () => [...document.querySelectorAll('#vistaPagar button')].find(b => b.offsetParent && /^keyBtnEnter/.test(b.id))?.click());
   } finally {
     trozos('BLOQUEADOS (no salieron)', bloqueados);
     trozos('lecturas que pasaron', [...new Set(pasaron)]);
