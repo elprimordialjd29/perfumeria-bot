@@ -438,6 +438,65 @@ async function correrCompraFilas() {
   log('Recorrido 6 terminado (no se guardó nada).');
 }
 
+// Recorrido 7 (solo lectura): cómo funciona la pantalla «Vender» de app.vectorpos.com.co.
+// NO toca productos, mesas ni botones de cobrar: solo lee el HTML y el código de la página.
+async function correrVenta() {
+  log('Recorrido 7 (solo lectura): pantalla de venta…');
+  const { browser } = await monitor.crearSesionPOS();
+  const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)).replace(/\s*\n\s*/g, ' ⏎ '); for (let i = 0; i < Math.min(s.length, 14000); i += 700) log(`V7 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
+  try {
+    const app = await browser.newPage();
+    await app.setViewport({ width: 1366, height: 900 });
+    const pedidos = [];
+    app.on('request', (r) => { if (r.resourceType() === 'xhr' || r.resourceType() === 'fetch') pedidos.push(`${r.method()} ${r.url().replace(/^https:\/\/app\.vectorpos\.com\.co/, '')}`); });
+    await monitor._loginApp(app, process.env.VECTORPOS_USER, process.env.VECTORPOS_PASS);
+    await app.goto('https://app.vectorpos.com.co/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    await new Promise(r => setTimeout(r, 3500));
+    trozos('pedidos al cargar', [...new Set(pedidos)].slice(0, 60));
+
+    // Panel de la cuenta, mesas/mostradores y el botón de un producto (sin hacer clic)
+    trozos('estructura', await app.evaluate(() => {
+      const corto = (el, n = 1800) => el ? el.outerHTML.replace(/\s+/g, ' ').slice(0, n) : null;
+      const prod = [...document.querySelectorAll('button, a, div, span')].find(e => /SINGLER COLOR 30ML/.test(e.textContent || '') && e.children.length < 4);
+      const ids = [...document.querySelectorAll('[id]')].map(e => `${e.tagName.toLowerCase()}#${e.id}${e.offsetParent ? '' : '(oculto)'}`);
+      return {
+        url: location.href,
+        ids: ids.filter(i => /cuenta|pedido|orden|factur|pag|cobr|total|mesa|mostr|venta|carr|detalle|cliente|medio|efect|vuelt|cambio|dlg|modal|btn/i.test(i)).slice(0, 160),
+        producto: corto(prod?.closest('button, a, [onclick]') || prod, 1200),
+        mesas: [...document.querySelectorAll('*')].filter(e => /^MOSTRADOR \d/.test((e.textContent || '').trim()) && e.children.length === 0).slice(0, 3).map(e => corto(e.parentElement, 600)),
+      };
+    }));
+
+    // Ventanas de cobro (ya están en el HTML aunque estén ocultas)
+    trozos('ventanas', await app.evaluate(() => [...document.querySelectorAll('.modal, [role=dialog], .ui-dialog, [id^=dlg], [id*=Pago], [id*=pago], [id*=Cobr], [id*=Factur]')]
+      .map(m => ({ id: m.id, clase: String(m.className).slice(0, 60), texto: (m.innerText || m.textContent || '').replace(/\s+/g, ' ').slice(0, 300),
+        campos: [...m.querySelectorAll('input, select, button')].map(e => `${e.tagName.toLowerCase()}#${e.id || ''}.${String(e.className).slice(0, 25)}[${e.name || ''}]${e.type ? ':' + e.type : ''}=${(e.innerText || e.value || '').trim().slice(0, 25)}`).slice(0, 40) }))
+      .filter(m => /pag|cobr|factur|efectivo|medio|total|cliente|cuenta/i.test(m.id + m.texto)).slice(0, 12)));
+
+    // Código de la página: funciones y direcciones que agregan productos, cobran o facturan
+    const codigo = await app.evaluate(async () => {
+      const propios = [...document.scripts].filter(s => !s.src).map(s => s.textContent);
+      const externos = [];
+      for (const s of [...document.scripts].filter(s => s.src && s.src.includes(location.host)).slice(0, 25)) {
+        try { externos.push(`/* ${s.src} */\n` + await (await fetch(s.src)).text()); } catch { /* nada */ }
+      }
+      return { propios: propios.join('\n'), externos: externos.join('\n'), archivos: [...document.scripts].map(s => s.src).filter(Boolean) };
+    });
+    trozos('archivos js', codigo.archivos);
+    const js = codigo.propios + '\n' + codigo.externos;
+    const rutas = [...new Set((js.match(/index\.php\?r=[\w/]+|r=[\w]+\/[\w]+/g) || []))];
+    trozos('rutas', rutas.slice(0, 200));
+    const claves = ['agregarProducto', 'addProducto', 'agregarItem', 'function pagar', 'pagar(', 'cobrar', 'facturar', 'guardarFactura', 'grabarFactura', 'finalizar', 'medioPago', 'mediosPago', 'cantidad', 'DIAN', 'electronica', 'emitirFE', 'idMesa', 'nuevaCuenta', 'cerrarCuenta', 'txtBuscador'];
+    for (const k of claves) {
+      let i = -1, n = 0;
+      while ((i = js.indexOf(k, i + 1)) >= 0 && n < 3) { trozos(`js «${k}» ${n}`, js.slice(Math.max(0, i - 200), i + 700)); n++; }
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido 7 terminado (no se tocó nada).');
+}
+
 async function correr() {
   log('Recorrido de solo lectura por VectorPOS…');
   const mapa = { fecha: new Date().toISOString(), sitios: [] };
@@ -461,4 +520,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correr, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+module.exports = { correr, correrVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
