@@ -528,6 +528,98 @@ async function correrVenta() {
   log('Recorrido 7 terminado (no se tocó nada).');
 }
 
+// Recorrido 8: ENSAYO de venta con candado. Arma una cuenta en el navegador de Chu para ver cómo se
+// cambian cantidades y cómo es la pantalla de pago, pero BLOQUEA todo envío que pueda guardar, cobrar
+// o imprimir (solo deja pasar lecturas GET). Al final recarga la página: la cuenta de prueba se pierde.
+const ESCRIBE = /grabar|pagar|guardar|save|set[A-Z]|cortesia|anular|reversar|elimin|despachar|traslad|asignar|decidir|emitir|pos2fe|abrirCajon|imprimir|print|actualizar|cargarAdicional|update|marcar|logAjax|mesa2domi/i;
+async function correrEnsayoVenta() {
+  log('Recorrido 8: ensayo de venta con candado (nada se guarda)…');
+  const { browser } = await monitor.crearSesionPOS();
+  const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)).replace(/\s*\n\s*/g, ' ⏎ '); for (let i = 0; i < Math.min(s.length, 9000); i += 700) log(`V8 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const bloqueados = [], pasaron = [];
+  try {
+    const app = await browser.newPage();
+    await app.setViewport({ width: 1366, height: 900 });
+    await monitor._loginApp(app, process.env.VECTORPOS_USER, process.env.VECTORPOS_PASS);
+    // ── Candado: desde aquí solo pasan lecturas ──
+    await app.setRequestInterception(true);
+    app.on('request', (r) => {
+      const u = r.url();
+      const ruta = (u.match(/r=([\w/]+)/) || [])[1] || u.slice(0, 80);
+      if (/^http:\/\/localhost/.test(u) || r.method() !== 'GET' || ESCRIBE.test(ruta)) { bloqueados.push(`${r.method()} ${ruta}`); return r.abort('blockedbyclient'); }
+      if (/xhr|fetch/.test(r.resourceType())) pasaron.push(ruta);
+      r.continue();
+    });
+    app.on('dialog', d => d.dismiss().catch(() => {}));
+    await app.goto('https://app.vectorpos.com.co/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    await esperar(3500);
+    const ver = () => app.evaluate(() => {
+      const h = (id, n = 2500) => (document.getElementById(id)?.outerHTML || '').replace(/\s+/g, ' ').slice(0, n);
+      const visibles = [...document.querySelectorAll('.modal.show, .ui-dialog:not([style*="display: none"]), [role=dialog]')].filter(e => e.offsetParent || getComputedStyle(e).display !== 'none').map(e => (e.innerText || '').replace(/\s+/g, ' ').slice(0, 400));
+      return { mesa: document.getElementById('nombreMesa')?.innerText, pedido: h('tablaPedido'), totales: h('totalesCuenta', 1200), opciones: h('opcionesPedido', 1800), menu: h('menu-producto-pedido', 1500), ventanas: visibles };
+    });
+    trozos('inicio', await ver());
+
+    // 1) Buscar y agregar ENVASE SINGLER COLOR 30ML
+    const buscar = async (texto) => {
+      await app.click('#txtBuscador', { clickCount: 3 }).catch(() => {});
+      await app.type('#txtBuscador', texto, { delay: 60 });
+      await esperar(2000);
+      return app.evaluate(() => {
+        const vis = e => !!(e.offsetParent || e.getClientRects().length);
+        const filas = [...document.querySelectorAll('table tr, ul.ui-autocomplete li, .list-group-item')].filter(vis).map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(t => t && t.length < 120);
+        const cont = document.activeElement?.closest('div')?.parentElement;
+        return { filas: filas.slice(0, 15), html: (document.querySelector('#productos')?.innerHTML || '').replace(/\s+/g, ' ').slice(0, 1500) };
+      });
+    };
+    trozos('busca singler', await buscar('SINGLER COLOR'));
+    const clicProducto = (nombre) => app.evaluate((n) => {
+      const b = [...document.querySelectorAll('#productos button, #productos tr, #productos [data-id]')].find(e => (e.innerText || '').replace(/\s+/g, ' ').trim().startsWith(n));
+      if (!b) return null;
+      b.click();
+      return (b.outerHTML || '').replace(/\s+/g, ' ').slice(0, 500);
+    }, nombre);
+    trozos('clic singler', await clicProducto('ENVASE SINGLER COLOR 30ML'));
+    await esperar(1500);
+    trozos('tras singler', await ver());
+
+    // 2) Una esencia por gramos (9PM): ¿pide cantidad?
+    trozos('busca 9PM', await buscar('9PM'));
+    trozos('clic 9PM', await clicProducto('9PM'));
+    await esperar(1500);
+    trozos('tras 9PM', await ver());
+
+    // 3) Tocar la línea del pedido para ver cómo se cambia la cantidad
+    const linea = await app.evaluate(() => { const tr = document.querySelector('#tablaPedido tbody tr:last-child'); if (!tr) return null; (tr.querySelector('td') || tr).click(); return tr.outerHTML.replace(/\s+/g, ' ').slice(0, 900); });
+    trozos('linea', linea);
+    await esperar(1200);
+    trozos('menu linea', await ver());
+
+    // 4) Abrir la vista de pago (no se paga: el botón final queda bloqueado por el candado y no se toca)
+    const pagar = await app.evaluate(() => {
+      const b = [...document.querySelectorAll('#opcionesPedido button, button')].find(e => /^\s*(pagar|cobrar|facturar)\s*$/i.test(e.innerText || '') && (e.offsetParent || e.getClientRects().length));
+      if (!b) return null; b.click(); return b.outerHTML.replace(/\s+/g, ' ').slice(0, 400);
+    });
+    trozos('boton pagar', pagar);
+    await esperar(2500);
+    trozos('vista pagar', await app.evaluate(() => (document.getElementById('vistaPagar')?.innerHTML || '').replace(/\s+/g, ' ').slice(0, 9000)));
+    trozos('vista pagar texto', await app.evaluate(() => (document.getElementById('vistaPagar')?.innerText || '').replace(/\s+/g, ' ').slice(0, 1500)));
+    // Código del componente de pago (ya cargado), para saber qué arma objPOST
+    trozos('codigo pago', await app.evaluate(async () => {
+      const fuentes = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.includes(location.host) && /\.js/.test(u) && /pag|pay|medio|vista/i.test(u));
+      const out = [];
+      for (const u of fuentes.slice(0, 6)) { try { const t = await (await fetch(u)).text(); const i = t.indexOf('objPOST'); out.push(`/* ${u} */ ` + (i >= 0 ? t.slice(Math.max(0, i - 2500), i + 2500) : t.slice(0, 800))); } catch { /* nada */ } }
+      return { fuentes, out };
+    }));
+  } finally {
+    trozos('BLOQUEADOS (no salieron)', bloqueados);
+    trozos('lecturas que pasaron', [...new Set(pasaron)]);
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido 8 terminado: no se guardó, cobró ni imprimió nada.');
+}
+
 async function correr() {
   log('Recorrido de solo lectura por VectorPOS…');
   const mapa = { fecha: new Date().toISOString(), sitios: [] };
@@ -551,4 +643,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correr, correrVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+module.exports = { correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
