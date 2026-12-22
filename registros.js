@@ -393,11 +393,12 @@ async function registrar(p, P = SIN_PASOS) {
  * El dueño tocó un botón (o lo dijo): «si» guarda, «no» cancela, «medio» cambia efectivo ↔ transferencia
  * (o pone el `medio` que diga). `progreso` (opcional) recibe cada paso: { paso(texto), error(texto) }.
  */
-async function decidir(id, decision, { esAdmin = true, progreso = null, medio = null } = {}) {
+async function decidir(id, decision, { esAdmin = true, progreso = null, medio = null, cual = null } = {}) {
   if (!esAdmin) return '⛔ Solo el administrador puede registrar gastos.';
   const p = pendientes.get(id);
   if (!p) return '⌛ Ese registro ya se hizo, se canceló o venció (duran 30 min). Si falta, dímelo de nuevo.';
   if (p.tipo === 'compra') return require('./compras').decidirCompra(id, p, decision, { progreso, medio });
+  if (p.tipo === 'venta') return require('./ventas').decidirVenta(id, p, decision, { progreso, medio, cual });
   if (decision === 'no') { pendientes.delete(id); return '👌 Cancelado. No registré nada.'; }
   if (decision === 'medio') {
     const nuevo = medio === 'Efectivo' || medio === 'Tarjeta' ? medio : p.items.every(i => i.medio === 'Efectivo') ? 'Tarjeta' : 'Efectivo';

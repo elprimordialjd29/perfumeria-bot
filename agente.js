@@ -453,6 +453,7 @@ async function procesarMensaje(texto, esAdmin = true) {
   if (require('./asistente').pideBriefing(t)) return await require('./asistente').respuestaBriefing();
 
   // ── Registrar gastos («se pagó el arriendo, 1 millón») — muestra resumen y pide confirmar ──
+  if (require('./ventas').pareceVenta(t)) return await require('./ventas').prepararVenta(t, { esAdmin });
   if (require('./compras').pareceCompra(t)) return await require('./compras').prepararCompra(t, { esAdmin });
   if (registros.pareceGasto(t)) return await registros.prepararGasto(t, { esAdmin });
 

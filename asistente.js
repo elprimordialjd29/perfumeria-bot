@@ -141,7 +141,9 @@ function decisionHablada(texto) {
   if (/^(no|nada|cancela\w*|cancelar|olvida\w*|deja\w* asi|no lo \w+|no la \w+|mejor no|no gracias)( .*)?$/.test(t) && !/\bno (se te|te) olvide\b/.test(t)) return { decision: 'no' };
   const medio = /\b(transferencia|nequi|bancolombia|daviplata|tarjeta|banco)\b/.test(t) ? 'Tarjeta'
     : /\befectivo\b/.test(t) ? 'Efectivo' : /\b(credito|fiado)\b/.test(t) ? 'Credito' : null;
-  if (medio && /\b(fue|es|era|cambia\w*|pon\w*|por|en|a|con|pago|pague|pagamos)\b/.test(t)) return { decision: 'medio', medio };
+  const cual = /\bnequi\b/.test(t) ? 'NEQUI' : /\bdaviplata\b/.test(t) ? 'DAVIPLATA' : /\b(tarjeta|datafono)\b/.test(t) ? 'TARJETA'
+    : /\b(transferencia|bancolombia|banco)\b/.test(t) ? 'BANCOLOMBIA' : /\befectivo\b/.test(t) ? 'Efectivo' : null;
+  if (medio && /\b(fue|es|era|cambia\w*|pon\w*|por|en|a|con|pago|pague|pagamos)\b/.test(t)) return { decision: 'medio', medio, cual };
   if (/\b(registra\w*|registrar|confirm\w*|guarda\w*|guardar|grab\w*)\b/.test(t)) return { decision: 'si' };
   return null;
 }

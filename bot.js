@@ -394,7 +394,7 @@ bot.on('callback_query', async (callbackQuery) => {
         const asistente = require('./asistente');
         const aviso = await bot.sendMessage(chatId, '⏳ Registrando en VectorPOS…').catch(() => null);
         const pend = require('./registros')._pendientes.get(id);
-        progreso = asistente.crearTrabajo(pend?.tipo === 'compra' ? '📦 Registrando la compra en VectorPOS' : pend ? '🧾 Registrando el gasto en VectorPOS' : 'Registrando en VectorPOS');
+        progreso = asistente.crearTrabajo(pend?.tipo === 'venta' ? '🛒 Registrando la venta en la caja de VectorPOS' : pend?.tipo === 'compra' ? '📦 Registrando la compra en VectorPOS' : pend ? '🧾 Registrando el gasto en VectorPOS' : 'Registrando en VectorPOS');
         if (aviso) {
           let ultimoTexto = '';
           pintar = asistente.cadaTanto(async () => {
@@ -624,7 +624,8 @@ async function postIniciar() {
         if (hecha === process.env.EXPLORAR) return;
         await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
         const exp = require('./explorar-pos');
-        if (/ensayo/i.test(process.env.EXPLORAR)) await exp.correrEnsayoVenta(); else if (/venta/i.test(process.env.EXPLORAR)) await exp.correrVenta(); else if (/filas/i.test(process.env.EXPLORAR)) await exp.correrCompraFilas(); else if (/compra/i.test(process.env.EXPLORAR)) await exp.correrCompra(); else if (/gasto/i.test(process.env.EXPLORAR)) await exp.correrGasto(); else if (/form/i.test(process.env.EXPLORAR)) await exp.correrFormularios();
+        if (/simulacro/i.test(process.env.EXPLORAR)) await require('./ventas').simulacro();
+        else if (/ensayo/i.test(process.env.EXPLORAR)) await exp.correrEnsayoVenta(); else if (/venta/i.test(process.env.EXPLORAR)) await exp.correrVenta(); else if (/filas/i.test(process.env.EXPLORAR)) await exp.correrCompraFilas(); else if (/compra/i.test(process.env.EXPLORAR)) await exp.correrCompra(); else if (/gasto/i.test(process.env.EXPLORAR)) await exp.correrGasto(); else if (/form/i.test(process.env.EXPLORAR)) await exp.correrFormularios();
         else if (/caja/i.test(process.env.EXPLORAR)) await exp.correrCaja();
         else {
           const mapa = await exp.correr();

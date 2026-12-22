@@ -109,7 +109,8 @@ function iniciarRegistro(id, opciones = {}) {
   const asistente = require('./asistente');
   const registros = require('./registros');
   const p = registros._pendientes.get(id);
-  const titulo = p?.tipo === 'compra' ? 'Registrando la compra en VectorPOS'
+  const titulo = p?.tipo === 'venta' ? 'Registrando la venta en la caja de VectorPOS'
+    : p?.tipo === 'compra' ? 'Registrando la compra en VectorPOS'
     : p ? `Registrando ${p.items.length > 1 ? 'los gastos' : 'el gasto'} en VectorPOS` : 'Registrando en VectorPOS';
   const t = asistente.crearTrabajo(titulo);
   registros.decidir(id, 'si', { esAdmin: true, progreso: t, ...opciones })
@@ -276,7 +277,7 @@ function montar(app, { agente, estadisticas, graficas }) {
             const t = iniciarRegistro(pendiente);
             return res.json({ oido, cerrar: pendiente, trabajo: vistaTrabajo(t), voz: 'Listo, lo estoy registrando en VectorPOS.' });
           }
-          const r = await require('./registros').decidir(pendiente, d.decision, { esAdmin: true, medio: d.medio });
+          const r = await require('./registros').decidir(pendiente, d.decision, { esAdmin: true, medio: d.medio, cual: d.cual });
           return res.json({ oido, cerrar: pendiente, ...aPartes(r), acciones: r?.acciones || [] });
         } catch (e) {
           console.error('🌐 Panel decisión hablada:', e.message);
