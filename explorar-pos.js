@@ -467,6 +467,18 @@ async function correrVenta() {
       };
     }));
 
+    // Paneles de la cuenta y la vista de cobro (ocultos; solo se lee su HTML)
+    trozos('paneles', await app.evaluate(() => Object.fromEntries(['opcionesPedido', 'totalesCuenta', 'tablaPedido', 'vistaPagar', 'nombreMesa', 'factura', 'dlgPedidoNuevo']
+      .map(id => [id, (document.getElementById(id)?.outerHTML || '').replace(/\s+/g, ' ').slice(0, 2600)]))));
+    // Botón de un producto: se filtra la categoría ENVASE (solo filtra la lista, no agrega nada)
+    await clicTexto(app, 'ENVASE');
+    await new Promise(r => setTimeout(r, 1500));
+    trozos('boton producto', await app.evaluate(() => {
+      const el = [...document.querySelectorAll('*')].filter(e => /SINGLER COLOR 30ML/.test(e.textContent || '')).sort((a, b) => a.textContent.length - b.textContent.length)[0];
+      let b = el; for (let i = 0; i < 4 && b && !b.onclick && !b.getAttribute?.('onclick') && b.tagName !== 'BUTTON'; i++) b = b.parentElement;
+      return { el: el?.outerHTML.slice(0, 600), boton: b?.outerHTML.replace(/\s+/g, ' ').slice(0, 1200), padre: b?.parentElement?.outerHTML.replace(/\s+/g, ' ').slice(0, 800) };
+    }));
+
     // Ventanas de cobro (ya están en el HTML aunque estén ocultas)
     trozos('ventanas', await app.evaluate(() => [...document.querySelectorAll('.modal, [role=dialog], .ui-dialog, [id^=dlg], [id*=Pago], [id*=pago], [id*=Cobr], [id*=Factur]')]
       .map(m => ({ id: m.id, clase: String(m.className).slice(0, 60), texto: (m.innerText || m.textContent || '').replace(/\s+/g, ' ').slice(0, 300),
@@ -477,19 +489,29 @@ async function correrVenta() {
     const codigo = await app.evaluate(async () => {
       const propios = [...document.scripts].filter(s => !s.src).map(s => s.textContent);
       const externos = [];
-      for (const s of [...document.scripts].filter(s => s.src && s.src.includes(location.host)).slice(0, 25)) {
+      const fuentes = [...new Set([...[...document.scripts].map(s => s.src), ...performance.getEntriesByType('resource').map(r => r.name)])]
+        .filter(u => u && u.includes(location.host) && /\.js/.test(u) && !/font-awesome|jquery(\.ui|\.number|-ui)?(\.min)?\.js|popper|bootstrap|push\.min|dknotus/.test(u));
+      for (const u of fuentes.slice(0, 60)) {
+        const s = { src: u };
         try { externos.push(`/* ${s.src} */\n` + await (await fetch(s.src)).text()); } catch { /* nada */ }
       }
-      return { propios: propios.join('\n'), externos: externos.join('\n'), archivos: [...document.scripts].map(s => s.src).filter(Boolean) };
+      return { propios: propios.join('\n'), externos: externos.join('\n'), archivos: fuentes };
     });
     trozos('archivos js', codigo.archivos);
     const js = codigo.propios + '\n' + codigo.externos;
     const rutas = [...new Set((js.match(/index\.php\?r=[\w/]+|r=[\w]+\/[\w]+/g) || []))];
-    trozos('rutas', rutas.slice(0, 200));
-    const claves = ['agregarProducto', 'addProducto', 'agregarItem', 'function pagar', 'pagar(', 'cobrar', 'facturar', 'guardarFactura', 'grabarFactura', 'finalizar', 'medioPago', 'mediosPago', 'cantidad', 'DIAN', 'electronica', 'emitirFE', 'idMesa', 'nuevaCuenta', 'cerrarCuenta', 'txtBuscador'];
+    trozos('rutas', rutas.slice(0, 300));
+    // Alrededor de cada ruta que escribe (guardar pedido, facturar, pagar, agregar)
+    const escribe = rutas.filter(r => /comandas|pedido|factur|pag|cobr|venta|mesa|item|agreg|guard|grab|cerr/i.test(r) && !/get|imprimir|excel|print/i.test(r));
+    trozos('rutas que escriben', escribe);
+    for (const r of escribe.slice(0, 18)) {
+      const i = js.indexOf(r.replace(/^index\.php\?/, ''));
+      if (i >= 0) trozos(`ruta ${r}`, js.slice(Math.max(0, i - 900), i + 900));
+    }
+    const claves = ['vistaPagar', 'agregarProducto', 'function pagar', 'facturar', 'numeracion', 'mostrarPagar', 'btnPagar', 'idCaja', 'medioPago'];
     for (const k of claves) {
       let i = -1, n = 0;
-      while ((i = js.indexOf(k, i + 1)) >= 0 && n < 3) { trozos(`js «${k}» ${n}`, js.slice(Math.max(0, i - 200), i + 700)); n++; }
+      while ((i = js.indexOf(k, i + 1)) >= 0 && n < 2) { trozos(`js «${k}» ${n}`, js.slice(Math.max(0, i - 300), i + 900)); n++; }
     }
   } finally {
     await browser.close().catch(() => {});
