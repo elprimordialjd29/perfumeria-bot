@@ -504,14 +504,23 @@ async function correrVenta() {
     // Alrededor de cada ruta que escribe (guardar pedido, facturar, pagar, agregar)
     const escribe = rutas.filter(r => /comandas|pedido|factur|pag|cobr|venta|mesa|item|agreg|guard|grab|cerr/i.test(r) && !/get|imprimir|excel|print/i.test(r));
     trozos('rutas que escriben', escribe);
-    for (const r of escribe.slice(0, 18)) {
+    for (const r of escribe.filter(r => /grabarComanda|pagarComanda|pos2fe|emitirFE/.test(r))) {
       const i = js.indexOf(r.replace(/^index\.php\?/, ''));
       if (i >= 0) trozos(`ruta ${r}`, js.slice(Math.max(0, i - 900), i + 900));
     }
-    const claves = ['vistaPagar', 'agregarProducto', 'function pagar', 'facturar', 'numeracion', 'mostrarPagar', 'btnPagar', 'idCaja', 'medioPago'];
+    // Configuración de la sucursal (GET de solo lectura): medios de pago y banderas de factura electrónica
+    trozos('config', await app.evaluate(async () => {
+      const d = JSON.parse(await (await fetch('?r=config/getAll')).text());
+      const lista = d.lista || {};
+      return {
+        mediosPago: (d.mediosPago || []).map(m => ({ id: m.id ?? m.idMedioPago, nombre: m.nombre, visible: m.visible, tipo: m.tipo })),
+        banderas: Object.fromEntries(Object.entries(lista).filter(([k]) => /FE|FACT|ELECTR|NUMERA|ALEGRA|DIAN|MOSTR|MESA|PROPINA|IMPRI|VENDED|CAJA/i.test(k)).slice(0, 80)),
+      };
+    }));
+    const claves = ['pagarComanda', 'pos2fe', 'alegra/emitirFE', 'getMostradorPendiente', 'pedido.push', 'function agregar', 'function seleccionarProducto', 'function pagar', 'numeracion:', 'function mostrarPagar', 'function cargarPagar'];
     for (const k of claves) {
       let i = -1, n = 0;
-      while ((i = js.indexOf(k, i + 1)) >= 0 && n < 2) { trozos(`js «${k}» ${n}`, js.slice(Math.max(0, i - 300), i + 900)); n++; }
+      while ((i = js.indexOf(k, i + 1)) >= 0 && n < 3) { trozos(`js «${k}» ${n}`, js.slice(Math.max(0, i - 1500), i + 1500)); n++; }
     }
   } finally {
     await browser.close().catch(() => {});
