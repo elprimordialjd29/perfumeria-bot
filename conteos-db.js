@@ -139,6 +139,16 @@ async function historialSorpresas(n = 4) {
   return filas.reverse().map(f => ({ productos: f.productos || [], malas: f.malas || [] }));
 }
 
+async function cancelar(id) {
+  return (await q(`update conteos set estado = 'cancelado' where id = $1 and estado = 'abierto' returning id`, [id])).length === 1;
+}
+
+/** Cuándo se terminó el conteo anterior a este (para saber quién trabajó desde entonces). */
+async function anteriorTerminado(id) {
+  const [r] = await q(`select terminado from conteos where id < $1 and terminado is not null order by id desc limit 1`, [id]);
+  return r?.terminado || null;
+}
+
 async function borrarTodo() {
   if (!/test/.test(process.env.DATABASE_URL || '')) throw new Error('borrarTodo solo en la base de pruebas');
   await q('truncate conteos cascade');
@@ -146,5 +156,5 @@ async function borrarTodo() {
 
 module.exports = {
   crearConteo, conteoAbierto, lineasParaContar, guardarLinea, terminar, marcarAprobando, marcarAprobado,
-  soltarAprobando, vencer, listar, detalle, historialSorpresas, borrarTodo, cerrar: () => PG.cerrar(),
+  soltarAprobando, vencer, cancelar, anteriorTerminado, listar, detalle, historialSorpresas, borrarTodo, cerrar: () => PG.cerrar(),
 };

@@ -489,7 +489,7 @@ async function iniciar() {
     });
 
     // Informes para la página web de clientes (solo administrador)
-    require('./panel-api').montar(app, { agente, estadisticas: require('./estadisticas'), graficas: require('./graficas') });
+    require('./panel-api').montar(app, { agente, estadisticas: require('./estadisticas'), graficas: require('./graficas'), notificar: avisarAdmin });
 
     // Health check para Railway
     app.get('/', (req, res) => res.json({ status: 'ok', bot: 'Chu', mode: 'webhook' }));
@@ -569,7 +569,7 @@ async function iniciar() {
     // Modo polling — HTTP server para Railway health check + API status
     const app = require('express')();
     app.use(require('express').json());
-    require('./panel-api').montar(app, { agente, estadisticas: require('./estadisticas'), graficas: require('./graficas') });
+    require('./panel-api').montar(app, { agente, estadisticas: require('./estadisticas'), graficas: require('./graficas'), notificar: avisarAdmin });
     app.get('/', (req, res) => res.json({ status: 'ok', bot: 'Chu', mode: 'polling' }));
     app.get('/api/status', async (req, res) => {
       try {

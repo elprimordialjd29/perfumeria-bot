@@ -73,20 +73,24 @@ function cors(req, res, next) {
   next();
 }
 
-async function soloAdmin(req, res, next) {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-  if (!token || token.length > 4096) return res.status(401).json({ error: 'Inicia sesión de nuevo.' });
-  try {
-    const u = await verificar(token);
-    if (!u) return res.status(401).json({ error: 'Tu sesión venció. Ingresa de nuevo.' });
-    if (u.rol !== 'admin') return res.status(403).json({ error: 'Los informes solo los ve el administrador.' });
-    req.usuarioPanel = u;
-    next();
-  } catch (e) {
-    console.error('🌐 Panel: no pude verificar la sesión —', e.message);
-    res.status(502).json({ error: 'No pude confirmar tu sesión con el servidor de clientes. Intenta de nuevo.' });
-  }
+function sesion(soloElAdmin) {
+  return async (req, res, next) => {
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    if (!token || token.length > 4096) return res.status(401).json({ error: 'Inicia sesión de nuevo.' });
+    try {
+      const u = await verificar(token);
+      if (!u) return res.status(401).json({ error: 'Tu sesión venció. Ingresa de nuevo.' });
+      if (soloElAdmin && u.rol !== 'admin') return res.status(403).json({ error: 'Los informes solo los ve el administrador.' });
+      req.usuarioPanel = u;
+      next();
+    } catch (e) {
+      console.error('🌐 Panel: no pude verificar la sesión —', e.message);
+      res.status(502).json({ error: 'No pude confirmar tu sesión con el servidor de clientes. Intenta de nuevo.' });
+    }
+  };
 }
+const soloAdmin = sesion(true);
+const conSesion = sesion(false); // cualquier trabajador con usuario (para contar inventario)
 
 // Texto de Telegram → partes simples para la página (la página lo pinta como texto, nunca como HTML)
 function aPartes(r) {
@@ -151,8 +155,25 @@ function sacarInforme(agente, op) {
   return _enCurso.get(op);
 }
 
-function montar(app, { agente, estadisticas, graficas }) {
+function montar(app, { agente, estadisticas, graficas, notificar = async () => {} }) {
   app.use('/api/panel', cors);
+
+  // Conteos de inventario a ciegas (trabajadores) y su revisión (dueño)
+  const monitor = () => require('./monitor-pos');
+  require('./conteos-api').registrarRutasConteo(app, {
+    soloAdmin, conSesion, notificar, db: require('./conteos-db'),
+    leerInventario: o => monitor().consultarTodoInventario(o),
+    quienesTrabajaron: async id => {
+      const desde = await require('./conteos-db').anteriorTerminado(id);
+      const dia = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+      const hasta = dia(Date.now());
+      const { browser, page } = await monitor().crearSesionPOS({ background: true });
+      try {
+        const cajeros = await monitor().extraerVentasCajero(page, desde ? dia(desde) : dia(Date.now() - 30 * 86400000), hasta);
+        return cajeros.filter(c => c.tickets > 0).map(c => c.cajero);
+      } finally { await browser.close().catch(() => {}); }
+    },
+  });
 
   app.get('/api/panel/catalogo', soloAdmin, (req, res) => {
     res.json({ informes: Object.entries(INFORMES).map(([op, nombre]) => ({ op, nombre })), graficas: GRAFICAS });

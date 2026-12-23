@@ -80,4 +80,16 @@ test('vencer: los abiertos con plazo pasado se marcan vencidos y se devuelven', 
   assert.equal(lista[0].estado, 'vencido');
 });
 
+test('cancelar solo cierra lo abierto; anteriorTerminado da la fecha del conteo previo', { skip: saltar }, async () => {
+  await D.borrarTodo();
+  const a = await D.crearConteo({ tipo: 'mensual', vence: null, abiertoPor: 'admin', items });
+  await D.terminar(a, 'Ana', new Map());
+  const b = await D.crearConteo({ tipo: 'sorpresa', vence: null, abiertoPor: 'Chu', items });
+  assert.equal(await D.cancelar(a), false);
+  assert.ok((await D.anteriorTerminado(b)).startsWith(new Date().toISOString().slice(0, 4)));
+  assert.equal(await D.anteriorTerminado(a), null);
+  assert.equal(await D.cancelar(b), true);
+  assert.equal(await D.conteoAbierto(), null);
+});
+
 test.after(async () => { if (D) await D.cerrar(); });
