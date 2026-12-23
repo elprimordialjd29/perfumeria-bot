@@ -267,7 +267,7 @@ async function correrSaldo() {
         const fuentes = [...document.scripts].map(s => ({ src: s.src || 'inline', txt: s.src ? null : s.textContent }));
         for (const f of fuentes) if (f.src !== 'inline' && f.src.startsWith(location.origin) && !/jquery|bootstrap|fontawesome|datatables|select2|sweetalert/i.test(f.src)) { try { f.txt = await (await fetch(f.src)).text(); } catch { /* sin acceso */ } }
         const trozos = [];
-        for (const f of fuentes) for (const [k, antes, despues] of [['function obtenerFechaGuardar', 0, 2600], ["'click.editarRegistro',", 0, 3600], ['function obtenerItemsRegistro', 0, 1800]]) { const i = (f.txt || '').indexOf(k); if (i >= 0) trozos.push({ src: f.src.slice(-60), k, t: f.txt.slice(Math.max(0, i - antes), i + despues).replace(/\s+/g, ' ') }); }
+        for (const f of fuentes) for (const [k, antes, despues] of [['var items = obtenerItemsRegistro();', 200, 4200], ['confirmar', 200, 2600], ['function cerrar', 100, 800]]) { const i = (f.txt || '').indexOf(k); if (i >= 0) trozos.push({ src: f.src.slice(-60), k, t: f.txt.slice(Math.max(0, i - antes), i + despues).replace(/\s+/g, ' ') }); }
         return { scripts: fuentes.map(f => f.src.slice(-70)), trozos };
       });
       const s = JSON.stringify(r);
