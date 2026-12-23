@@ -240,7 +240,7 @@ async function clicExacto(page, texto) {
 async function correrSaldo() {
   log('Recorrido 11: ensayo del Registro de saldo (con candado, no se guarda)…');
   const C = require('./conteos');
-  const inv = (await monitor.consultarTodoInventario({ fresco: true })).filter(p => C.paraContar(p) && Number(p.saldo) > 0);
+  const inv = C.paraContar(await monitor.consultarTodoInventario({ fresco: true })).filter(p => p.saldo > 0);
   const esencia = inv.find(p => C.esGramos(p.medida) && Number.isInteger(Number(p.saldo)));
   const envase = inv.find(p => !C.esGramos(p.medida));
   const lineas = [esencia, envase].filter(Boolean).map(p => ({ producto: p.nombre, medida: p.medida, cantidad: Number(p.saldo) }));
