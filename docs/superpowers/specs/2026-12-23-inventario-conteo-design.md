@@ -1,6 +1,6 @@
 # Inventario físico con control de pérdidas — diseño
 
-Fecha: 2026-12-23 · Estado: borrador para aprobar
+Fecha: 2026-12-23 · Estado: borrador para aprobar (actualizado con lo encontrado en VectorPOS)
 
 ## Para qué
 
@@ -12,6 +12,29 @@ faltante del día 3 solo aparece el día 30.
 
 Éxito: cada faltante aparece en pesos, por producto, con quién contó y quién trabajó en ese
 periodo, y llega como alerta el mismo día en que se detecta.
+
+## Lo que ya existe en VectorPOS (recorridos 9 y 10, solo lectura)
+
+- **Registro de saldo** (`movinv/registro` → «Crear registro»): es el conteo físico. Formulario
+  con fecha, producto (`#txtProductoAgregar`), cantidad (`#txtCantidadAgregar`), «Agregar producto»
+  y «Guardar registro» (`movinv/editarRegistroInventario&modo=crear`). Cada registro se puede
+  ver, **modificar o eliminar completo**.
+- En diciembre ya hay registros parciales: 3/12 (8 productos), 7/12 (6), 21/12 (9), 22/12 (6).
+- **Faltantes y sobrantes** (`insumos/faltantes`): VectorPOS compara cada registro con su saldo
+  y calcula la diferencia con su costo. El detalle (`insumos/detalleFaltantes&fecha=…`) trae
+  código, nombre, cantidad, faltante o sobrante, costo y usuario. Diciembre:
+  - 2/12: $253.151 en faltantes: 20 envases Singler Color 30 ml, 21 perfumeros 5 ml,
+    27 tapas planas 100 ml ($99.010), 15 tapas planas 50 ml…
+  - 6/12: $47.524 (161 g de Ombre Nomade, 54 g de Noble Blush…).
+  - 20/12: $89.999 en faltantes y $17.645 en sobrantes.
+  - 21/12: $99.086.
+  - **Total del mes ≈ $489.760 en faltantes.**
+- Todos los registros salen con usuario **«Admin»**: hoy no se sabe qué trabajador contó.
+- **Anulaciones** (`correcciones/index`): fecha, hora, producto, cantidad, valor, factura,
+  quién registró, quién anuló y el motivo. También es una señal de pérdida (venta cobrada y
+  después anulada).
+- **Saldos x Fecha** (`insumos/saldoFecha`): existencia de cada producto en una fecha, con
+  compras, ventas y costo. Sirve como lo «esperado» sin depender de la foto diaria.
 
 ## Objetivos
 
@@ -55,6 +78,16 @@ periodo, y llega como alerta el mismo día en que se detecta.
 
 ## Diseño
 
+### Fase 1 — vigilar lo que VectorPOS ya registra (solo lectura, rápido)
+- Cada noche Chu lee «Faltantes y sobrantes» con su detalle, las anulaciones del día y la lista
+  de registros de saldo.
+- Alerta cuando aparece un faltante nuevo: producto, cantidad, costo y fecha.
+- Alerta cuando hay una anulación (quién registró, quién anuló, valor y motivo).
+- Alerta cuando un registro de saldo desaparece o cambia; Chu guarda su propia copia para comparar.
+- Acumulado del mes en «Chu te avisa» y en Telegram: «Este mes faltan $489.760 (4 conteos)».
+
+### Fase 2 — conteo a ciegas en la web con sorpresas
+
 ### Foto diaria del inventario
 - Cada noche, después del cierre, Chu guarda las existencias de VectorPOS de todos los productos
   en `inventario_foto (fecha, producto, categoria, medida, existencia, costo)`.
@@ -95,9 +128,17 @@ periodo, y llega como alerta el mismo día en que se detecta.
 - Al dueño le llega el informe completo con el total faltante en pesos y la comparación con
   el conteo anterior («este mes faltó $X, el mes pasado $Y»).
 
-### Aprobar y pasar a VectorPOS
-- El dueño revisa el informe y toca «Aprobar». El conteo queda como la nueva base.
-- Llevar los números aprobados a VectorPOS, como ajuste de inventario, es una pregunta abierta (abajo).
+### Aprobar y pasar a VectorPOS (decidido: lo hace Chu)
+- El dueño revisa el informe y toca «Aprobar» (o lo dice: «sí, apruébalo»).
+- Chu crea en VectorPOS un **Registro de saldo** con la fecha del conteo y cada producto con
+  la cantidad contada. Lo hace como un cajero: «Crear registro» → producto → cantidad →
+  «Agregar producto» → … → «Guardar registro».
+- Comprueba que el registro quedó con todas las líneas. Así VectorPOS calcula sus propios
+  faltantes y sobrantes y las dos cifras se pueden comparar.
+- Igual que con ventas: primero un ensayo con candado, que no guarda, y luego una prueba real
+  pequeña de 1 producto, con el dueño presente.
+- Recomendación (no es código): que los trabajadores no tengan el usuario Admin de VectorPOS,
+  porque con él pueden modificar o eliminar registros de saldo.
 
 ### Historial en la web
 - Pestaña «Inventario → Conteos» (solo administrador):
@@ -112,7 +153,6 @@ periodo, y llega como alerta el mismo día en que se detecta.
 - Mensajes exactos de las alertas y de la voz.
 - Hora de la foto diaria (después del cierre, como la meta).
 
-## Preguntas abiertas para el dueño
-1. Cuando apruebas un conteo, ¿Chu debe escribir los números en VectorPOS (ajuste de inventario),
-   o lo sigues haciendo tú a mano? Si lo hace Chu, primero hay que hacer un recorrido de
-   solo lectura del ajuste de inventario de VectorPOS, como se hizo con ventas.
+## Decisiones del dueño
+- Enfoque: conteo en la web con conteos sorpresa semanales.
+- Los números aprobados los pasa Chu a VectorPOS como Registro de saldo.
