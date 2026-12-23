@@ -1,6 +1,6 @@
 // Primero la red; si no hay conexión, la última copia guardada de la app.
 // Los datos de clientes (/api) nunca se guardan en caché.
-const CACHE = 'salma-v11';
+const CACHE = 'salma-v13';
 const ARCHIVOS = ['./', 'index.html', 'css/app.css', 'css/reportes.css', 'css/estado.css', 'css/asistente.css', 'js/app.js', 'js/api.js', 'js/config.js', 'js/cumples.js', 'js/reportes.js', 'js/graficas.js', 'js/chu.js', 'js/chu-api.js', 'js/periodo.js', 'js/excel.js', 'js/exportar.js', 'js/estado.js', 'js/grafica-tiempo.js', 'js/voz.js', 'js/alertas.js', 'icon-32.png', 'icon-192.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {

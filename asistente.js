@@ -255,6 +255,14 @@ async function briefing({ esperar = false, alInstante = false } = {}) {
     edad: { ventasSeg: Math.round(edadMs / 1000), inventarioSeg: g.inv ? Math.round((Date.now() - g.inv.at) / 1000) : null, topSeg: g.top ? Math.round((Date.now() - g.top.at) / 1000) : null },
     actualizando: !!_actualizando,
   };
+  // Pérdidas de inventario: lo guardado por la revisión nocturna (nunca se lee VectorPOS aquí)
+  try {
+    const e = JSON.parse(await db().leerConfig(require('./perdidas').CLAVE) || 'null');
+    if (e) {
+      const p = require('./perdidas').resumenMes(e, monitor().fechaHoy().slice(0, 7));
+      r.perdidas = { faltante: p.faltante, sobrante: p.sobrante, conteos: p.conteos, peores: p.peores.slice(0, 3), anulacionesMes: p.anulacionesMes, valorAnulado: p.valorAnulado, edadSeg: Math.round((Date.now() - e.at) / 1000) };
+    }
+  } catch (e) { console.warn('🤖 Asistente: no pude leer las pérdidas —', e.message); }
   r.texto = textoBriefing(r);
   r.voz = vozBriefing(r);
   return r;
@@ -299,6 +307,7 @@ function vozBriefing(r) {
     f.push(`Se están acabando ${r.totalAgotandose} ${r.totalAgotandose === 1 ? 'producto' : 'productos'}; el más urgente es ${p.nombre}${p.saldo <= 0 ? ', que está agotado' : `, quedan ${p.saldo} ${p.medida === 'g' ? 'gramos' : p.medida === 'ml' ? 'mililitros' : 'unidades'}`}.`);
   }
   if (r.masVendidos.length) f.push(`Lo que más se vende este mes es ${r.masVendidos[0].nombre}.`);
+  if (r.perdidas?.faltante > 0) f.push(`En los conteos de este mes faltan ${pesosHablados(r.perdidas.faltante)} en inventario.`);
   return f.join(' ');
 }
 

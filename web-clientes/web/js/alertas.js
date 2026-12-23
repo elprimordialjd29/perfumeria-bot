@@ -75,6 +75,19 @@ export function tarjetaAlertas(h) {
       bloques.push(h('div', { class: 'aviso-bloque' }, h('h3', {}, 'Inventario'), h('p', { class: 'aviso-nota' }, 'Sin alertas: nada se está acabando. 👌')));
     }
 
+    const pe = d.perdidas;
+    if (pe && (pe.faltante > 0 || pe.conteos > 0 || pe.anulacionesMes > 0)) {
+      bloques.push(h('div', { class: 'aviso-bloque' },
+        h('h3', {}, 'Pérdidas de inventario'),
+        pe.faltante > 0
+          ? h('p', { class: 'medidor-detalle' }, h('span', { class: 'falta' }, `Faltan ${pesos(pe.faltante)}`), ` en ${pe.conteos} ${pe.conteos === 1 ? 'conteo' : 'conteos'} este mes`)
+          : h('p', { class: 'aviso-nota' }, 'Sin faltantes en los conteos de este mes 👌'),
+        (pe.peores || []).length ? h('ul', { class: 'lista-aviso' }, pe.peores.slice(0, 3).map((p) => h('li', {},
+          h('span', { class: 'nombre' }, p.nombre),
+          h('span', { class: 'cifra' }, `${p.cantidad.toLocaleString('es-CO')} · ${pesos(p.costo)}`)))) : null,
+        pe.anulacionesMes ? h('p', { class: 'aviso-nota' }, `Anulaciones del mes: ${pe.anulacionesMes} (${pesos(pe.valorAnulado || 0)}).`) : null));
+    }
+
     const top = d.masVendidos || [];
     if (top.length) {
       bloques.push(h('div', { class: 'aviso-bloque' },
