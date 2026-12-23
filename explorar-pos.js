@@ -656,6 +656,17 @@ async function correrEnsayoVenta() {
 // Recorrido 9 (solo lectura, con candado): cómo se registra un ajuste o conteo de inventario en VectorPOS.
 // Candado: solo salen GET que no suenen a guardar/borrar; todo POST/PUT/DELETE y websockets se cortan.
 const ESCRITURA = /guardar|grabar|save|store|update|delete|borrar|elimin|anular|ajustar|aplicar|procesar|registrar|insert|crear\b|create|confirm|aprobar|imprim|print/i;
+/** Candado de solo lectura: solo GET que no suenen a escribir; corta POST/PUT/DELETE, localhost y websockets. */
+async function ponerCandado(pg, bloqueados = []) {
+  await pg.evaluateOnNewDocument(() => { window.WebSocket = function () { throw new Error('candado'); }; if (navigator.sendBeacon) navigator.sendBeacon = () => false; });
+  await pg.setRequestInterception(true);
+  pg.on('request', (r) => {
+    const u = r.url(); const ruta = (u.match(/[?&]r=([\w/]+)/) || [])[1] || '';
+    if (r.method() === 'GET' && !/^http:\/\/localhost/.test(u) && !ESCRITURA.test(ruta)) return r.continue();
+    bloqueados.push(`${r.method()} ${ruta || u.slice(0, 80)}`);
+    r.abort('blockedbyclient');
+  });
+}
 async function correrAjuste() {
   log('Recorrido 9: pantallas de ajuste/conteo de inventario (solo lectura, con candado)…');
   const { browser, page } = await monitor.crearSesionPOS();
@@ -663,17 +674,7 @@ async function correrAjuste() {
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)); for (let i = 0; i < Math.min(s.length, 6300); i += 700) log(`I9 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
   const bloqueados = [];
-  const candado = async (pg) => {
-    await pg.evaluateOnNewDocument(() => { window.WebSocket = function () { throw new Error('candado'); }; if (navigator.sendBeacon) navigator.sendBeacon = () => false; });
-    await pg.setRequestInterception(true);
-    pg.on('request', (r) => {
-      const u = r.url(); const ruta = (u.match(/[?&]r=([\w/]+)/) || [])[1] || '';
-      const ok = r.method() === 'GET' && !/^http:\/\/localhost/.test(u) && !ESCRITURA.test(ruta);
-      if (ok) return r.continue();
-      bloqueados.push(`${r.method()} ${ruta || u.slice(0, 80)}`);
-      r.abort('blockedbyclient');
-    });
-  };
+  const candado = pg => ponerCandado(pg, bloqueados);
   try {
     await candado(page);
     // Menú del back office: todo lo que hable de inventario
@@ -735,13 +736,7 @@ async function correrFaltantes() {
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)); for (let i = 0; i < Math.min(s.length, 5600); i += 700) log(`F10 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
   const bloqueados = [];
-  await page.evaluateOnNewDocument(() => { window.WebSocket = function () { throw new Error('candado'); }; });
-  await page.setRequestInterception(true);
-  page.on('request', (r) => {
-    const u = r.url(); const ruta = (u.match(/[?&]r=([\w/]+)/) || [])[1] || '';
-    if (r.method() === 'GET' && !/^http:\/\/localhost/.test(u) && !ESCRITURA.test(ruta)) return r.continue();
-    bloqueados.push(`${r.method()} ${ruta || u.slice(0, 80)}`); r.abort('blockedbyclient');
-  });
+  await ponerCandado(page, bloqueados);
   // Enlaces/acciones de cada fila de la tabla principal (botones «Ver» sin texto)
   const accionesFilas = () => page.evaluate(() => {
     const t = [...document.querySelectorAll('table')].sort((a, b) => b.rows.length - a.rows.length)[0];
@@ -817,4 +812,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correrFaltantes, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+module.exports = { ESCRITURA, ponerCandado, correrFaltantes, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
