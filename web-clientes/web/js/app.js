@@ -3,6 +3,7 @@ import { urlApi, SERVIDOR_PREDETERMINADO } from './config.js';
 import { agrupar, linkWhatsApp, mensajeCumple, diasHastaCumple } from './cumples.js';
 import { vistaReportes } from './reportes.js';
 import { vistaEstado } from './estado.js';
+import { vistaConteo } from './conteo.js';
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
@@ -403,7 +404,7 @@ botonBorrar.addEventListener('click', async () => {
 
 /* ---------- Navegación ---------- */
 
-const VISTAS = { inicio: vistaInicio, clientes: vistaClientes, reportes: () => vistaReportes(h, avisar), vendedores: vistaVendedores, estado: () => vistaEstado(h, avisar), ajustes: vistaAjustes };
+const VISTAS = { inicio: vistaInicio, clientes: vistaClientes, reportes: () => vistaReportes(h, avisar), vendedores: vistaVendedores, estado: () => vistaEstado(h, avisar), conteo: () => vistaConteo(h, avisar, api.esAdmin()), ajustes: vistaAjustes };
 const SOLO_ADMIN = ['vendedores', 'reportes', 'estado'];
 
 async function mostrar() {

@@ -111,8 +111,8 @@ function mensajeConteo({ tipo, contadoPor = [], lineas = [], resumen, trabajaron
   const voz = [`Terminaron el ${nombre.toLowerCase()}.`];
   const de = estado => r.malas.filter(l => l.estado === estado);
   if (!r.malas.length) {
-    partes.push('✅ Todo cuadró: sin diferencias con VectorPOS.');
-    voz.push('Todo cuadró, sin diferencias.');
+    partes.push('✅ Lo contado cuadró: sin diferencias con VectorPOS.');
+    voz.push('Lo contado cuadró, sin diferencias.');
   }
   if (de('faltante').length) {
     partes.push(`🔴 *Faltan ${pesos(r.faltante)}*`, ...de('faltante').slice(0, 12).map(linea), '');
@@ -125,6 +125,11 @@ function mensajeConteo({ tipo, contadoPor = [], lineas = [], resumen, trabajaron
   if (de('revisar').length) {
     partes.push('🟠 *Revisar* (VectorPOS cambió mientras contaban):', ...de('revisar').slice(0, 8).map(linea), '');
     voz.push(`Hay ${de('revisar').length} para revisar.`);
+  }
+  const sinContar = lineas.filter(l => l.estado === 'sin contar' || l.contado == null).length;
+  if (sinContar) {
+    partes.push(`⚪ Sin contar: ${sinContar} ${sinContar === 1 ? 'producto' : 'productos'}`);
+    voz.push(`Quedaron ${sinContar} sin contar.`);
   }
   if (trabajaron.length) partes.push(`👥 Trabajaron desde el conteo anterior: ${trabajaron.join(', ')}`);
   if (r.malas.length) partes.push('Revísalo y apruébalo en la web (pestaña Conteo).');

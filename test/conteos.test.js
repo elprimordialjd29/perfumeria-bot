@@ -125,3 +125,10 @@ test('pedidoConteo: abrir el conteo o preguntar cómo va', () => {
   for (const t of ['¿cómo va el conteo?', 'como va el inventario', 'estado del conteo', 'quién está contando']) assert.equal(C.pedidoConteo(t), 'estado', t);
   for (const t of ['inventario completo', 'abre la caja', 'cuánto se ha perdido', 'conteo de ventas de hoy']) assert.equal(C.pedidoConteo(t), null, t);
 });
+
+test('mensajeConteo: dice cuántos productos quedaron sin contar', () => {
+  const lineas = [{ producto: 'A', medida: 'Unidad', contado: null, estado: 'sin contar', valor: 0 }, { producto: 'B', medida: 'Unidad', contado: 3, esperado_fin: 3, estado: 'ok', valor: 0 }];
+  const m = C.mensajeConteo({ tipo: 'mensual', contadoPor: ['Ana'], lineas, resumen: C.resumenConteo(lineas), trabajaron: [] });
+  assert.match(m.texto, /Sin contar: 1 producto/);
+  assert.match(m.voz, /1 sin contar/);
+});
