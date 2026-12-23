@@ -114,6 +114,17 @@ function comoLaMuestra(valorHoy, hoy, fecha) {
   return f ? f[1] : null;
 }
 
+/** Cómo puede aparecer la fecha en la lista de registros: la del conteo o un día menos (así lo guarda VectorPOS). */
+function fechasEnLista(fecha) {
+  const MESES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const [y, m, d] = fecha.split('-').map(Number);
+  const antes = new Date(Date.UTC(y, m - 1, d - 1));
+  return [[y, m, d], [antes.getUTCFullYear(), antes.getUTCMonth() + 1, antes.getUTCDate()]].flatMap(([a, b, c]) => {
+    const mm = String(b).padStart(2, '0'), dd = String(c).padStart(2, '0');
+    return [`${a}-${mm}-${dd}`, `${dd}/${mm}/${a}`, `${dd}-${mm}-${a}`, `${dd} ${MESES[b]}`];
+  });
+}
+
 /**
  * Llena el Registro de saldo con `lineas` [{ producto, medida, cantidad }] y lo guarda.
  * `estado.clic = true` justo antes de «Guardar registro». `simulacro`: candado puesto y no guarda.
@@ -176,48 +187,45 @@ async function registrarSaldo(lineas, estado = {}, P = SIN_PASOS, { simulacro = 
     });
     if (!boton) throw new Error('no encontré el botón «Guardar registro»');
     if (simulacro) {
-      P.paso('Ensayo: todo listo para «Guardar registro». No se tocó.');
-      return { simulacro: true, lineas: tabla.filas.length, boton, filas: tabla.filas, bloqueados: [...new Set(bloqueados)] };
+      // Ensayo de la ventana de VectorPOS: «Guardar registro» → aparece «Sí, guardar» → se toca «Cancelar».
+      // El candado sigue puesto: aunque algo fallara, ningún POST sale.
+      await tocar(page, 'Guardar registro');
+      await esperar(1500);
+      const ventana = await page.evaluate(() => {
+        const vis = el => !!(el.offsetParent || el.getClientRects().length);
+        const b = [...document.querySelectorAll('button, a, .btn')].filter(vis).map(e => (e.innerText || '').trim()).filter(Boolean);
+        return { si: b.includes('Sí, guardar'), cancelar: b.includes('Cancelar'), botones: b.slice(-8) };
+      });
+      if (ventana.cancelar) await tocar(page, 'Cancelar');
+      await esperar(800);
+      P.paso(`Ensayo: «Guardar registro» abrió la ventana ${ventana.si ? 'con «Sí, guardar»' : 'SIN «Sí, guardar»'}; toqué «Cancelar». No se guardó.`);
+      return { simulacro: true, lineas: tabla.filas.length, boton, ventana, filas: tabla.filas, bloqueados: [...new Set(bloqueados)] };
     }
 
-    // Guardar
-    const avisos = [];
-    const alDialogo = async d => { avisos.push(d.message()); await d.accept().catch(() => {}); };
-    page.on('dialog', alDialogo);
+    // Guardar: «Guardar registro» → ventana «Sí, guardar» → POST movinv/guardarRegistroInventario → «ok»
+    const respuesta = page.waitForResponse(r => /guardarRegistroInventario/.test(r.url()), { timeout: 60000 }).then(r => r.text()).catch(e => `sin respuesta (${e.message})`);
     estado.clic = true; // desde aquí el registro pudo haber quedado guardado
     P.paso(`Guardando el registro (${lineas.length} producto${lineas.length === 1 ? '' : 's'})`);
     if (!(await tocar(page, 'Guardar registro'))) throw new Error('no pude tocar «Guardar registro»');
     await esperar(1500);
-    const confirmo = await page.evaluate(() => {
-      const b = [...document.querySelectorAll('.swal2-confirm, .swal-button--confirm, .modal.show .btn-primary, .modal.show .btn-success')]
-        .find(x => x.offsetParent !== null && /s[ií]|confirm|aceptar|guardar/i.test(x.innerText));
-      if (b) { b.click(); return b.innerText.trim(); }
-      return null;
-    });
-    if (confirmo) avisos.push(`confirmé «${confirmo}»`);
-    await esperar(5000);
-    page.off('dialog', alDialogo);
-    const error = await page.evaluate(() => {
-      const e = [...document.querySelectorAll('.swal2-html-container, .swal2-title, .toast-error, .alert-danger, .swal-text')].find(x => x.offsetParent !== null && /error|no fue|debes|falta|inv[aá]lid/i.test(x.innerText));
-      return e ? e.innerText.trim().slice(0, 200) : null;
-    });
-    if (error) throw new Error(`VectorPOS dijo: ${error}`);
+    if (!(await tocar(page, 'Sí, guardar'))) throw new Error('no apareció la ventana «Sí, guardar» de VectorPOS');
+    const dijo = String(await respuesta).trim();
+    if (dijo !== 'ok') throw new Error(`VectorPOS respondió «${dijo.slice(0, 160)}» en vez de «ok»`);
+    P.paso('VectorPOS respondió «ok»: registro creado');
 
-    // Comprobar en la lista de registros
-    P.paso('Comprobando en la lista de registros de saldo');
-    await page.goto(`${base}/index.php?r=movinv/registro`, { waitUntil: 'networkidle2', timeout: 30000 });
+    // Comprobar en la lista de registros (VectorPOS lo guarda con un día menos)
+    await esperar(2500);
+    await page.goto(`${base}/index.php?r=movinv/registro`, { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
     await esperar(800);
-    const [y, m, d] = fecha.split('-');
     const fila = await page.evaluate((fechas, n) => {
       const filas = [...document.querySelectorAll('table tr')].map(r => [...r.cells].map(c => c.innerText.trim()));
       return filas.find(f => f.some(c => fechas.some(x => c.includes(x))) && f.some(c => c === String(n))) || null;
-    }, [fecha, `${d}/${m}/${y}`, `${d}-${m}-${y}`], lineas.length);
-    if (!fila) throw new Error(`no encontré el registro del ${fecha} con ${lineas.length} productos en la lista${avisos.length ? ` (avisos: ${avisos.join(' · ')})` : ''}`);
-    P.paso(`Quedó guardado: ${fila.join(' · ')}`);
-    return { registro: fila.join(' · ').slice(0, 200), lineas: lineas.length, avisos };
+    }, fechasEnLista(fecha), lineas.length).catch(() => null);
+    P.paso(fila ? `En la lista: ${fila.join(' · ')}` : 'No lo vi en la lista de registros, pero VectorPOS dijo «ok».');
+    return { registro: fila ? fila.join(' · ').slice(0, 200) : `ok ${fecha}`, lineas: lineas.length, enLista: !!fila };
   } finally {
     await browser.close().catch(() => {});
   }
 }
 
-module.exports = { aprobar, registrarSaldo, comoLaMuestra, esFilaDe, tieneCantidad };
+module.exports = { aprobar, registrarSaldo, comoLaMuestra, esFilaDe, tieneCantidad, fechasEnLista };

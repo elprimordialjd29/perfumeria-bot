@@ -215,3 +215,9 @@ test('esFilaDe y tieneCantidad: la celda del producto puede traer el código del
   assert.equal(tieneCantidad(['x | 12,5'], 12.5), true);
   assert.equal(tieneCantidad(fila, 31), false);
 });
+
+test('fechasEnLista: VectorPOS guarda el registro con un día menos; se busca de las dos formas', () => {
+  const { fechasEnLista } = require('../saldo-pos');
+  const f = fechasEnLista('2027-01-01');
+  for (const x of ['2027-01-01', '01/01/2027', '01 Ene', '2026-12-31', '31/12/2026', '31 Dic']) assert.ok(f.includes(x), x);
+});
