@@ -648,6 +648,7 @@ async function postIniciar() {
           const r = await require('./perdidas').revisar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }).catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))) });
           console.log('🔎 Pérdidas: primera revisión', JSON.stringify({ primeraVez: r.cambios?.primeraVez, resumen: r.resumen, aviso: !!r.mensaje }));
         } else if (/perdidas/i.test(process.env.EXPLORAR)) await require('./perdidas-pos').probar();
+        else if (/^saldo/i.test(process.env.EXPLORAR)) await exp.correrSaldo();
         else if (/faltantes/i.test(process.env.EXPLORAR)) await exp.correrFaltantes();
         else if (/ajuste/i.test(process.env.EXPLORAR)) await exp.correrAjuste();
         else if (/simulacro/i.test(process.env.EXPLORAR)) await require('./ventas').simulacro();

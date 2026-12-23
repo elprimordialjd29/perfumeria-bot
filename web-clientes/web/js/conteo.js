@@ -158,7 +158,8 @@ export function vistaConteo(h, avisar, esAdmin) {
     if (c.estado === 'terminado') {
       const aprobar = h('button', { type: 'button', class: 'primario conteo-aprobar' }, 'Aprobar y pasar a VectorPOS');
       aprobar.addEventListener('click', async () => {
-        if (!confirm(`Chu va a registrar en VectorPOS (Registro de saldo) lo que contaron: ${lineas.filter((l) => l.contado != null).length} productos. VectorPOS quedará con esas cantidades. ¿Seguir?`)) return;
+        const n = d.aPasar ?? lineas.filter((l) => l.contado != null).length;
+        if (!confirm(`Chu va a registrar en VectorPOS (Registro de saldo) ${n} ${n === 1 ? 'producto' : 'productos'} con la cantidad contada. Los que quedaron «revisar» o sin contar no se pasan. ¿Seguir?`)) return;
         aprobar.disabled = true;
         try {
           const res = await (await pedirBot(`/api/panel/conteo/${id}/aprobar`, { metodo: 'POST' })).json();

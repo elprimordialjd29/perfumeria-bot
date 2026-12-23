@@ -162,6 +162,15 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
   const monitor = () => require('./monitor-pos');
   require('./conteos-api').registrarRutasConteo(app, {
     soloAdmin, conSesion, notificar, db: require('./conteos-db'),
+    // Aprobar: pasa el conteo a VectorPOS. Hasta la prueba real con el dueño (SALDO_REAL=1) es solo un ensayo con candado.
+    iniciarAprobacion: async (id) => {
+      const simulacro = process.env.SALDO_REAL !== '1';
+      const t = require('./asistente').crearTrabajo(simulacro ? 'Ensayo: preparando el Registro de saldo (no se guarda)' : 'Pasando el conteo a VectorPOS (Registro de saldo)');
+      require('./saldo-pos').aprobar({ db: require('./conteos-db'), id, P: t, simulacro })
+        .then(r => { t.terminar(r.texto); if (!r.simulacro) notificar(r.texto).catch?.(() => {}); })
+        .catch(e => { console.error('🧮 Aprobar:', e.message); t.error(e.message); t.terminar('❌ No pude terminar. Revisa VectorPOS → Registro de saldo antes de repetir.'); });
+      return { trabajo: vistaTrabajo(t), simulacro };
+    },
     leerInventario: o => monitor().consultarTodoInventario(o),
     quienesTrabajaron: async id => {
       const desde = await require('./conteos-db').anteriorTerminado(id);

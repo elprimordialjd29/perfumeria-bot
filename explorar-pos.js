@@ -236,6 +236,28 @@ async function clicExacto(page, texto) {
   }, texto);
 }
 
+/** Recorrido 11: ensayo del Registro de saldo con candado: llena 2 productos y NO toca «Guardar registro». */
+async function correrSaldo() {
+  log('Recorrido 11: ensayo del Registro de saldo (con candado, no se guarda)…');
+  const C = require('./conteos');
+  const inv = (await monitor.consultarTodoInventario({ fresco: true })).filter(p => C.paraContar(p) && Number(p.saldo) > 0);
+  const esencia = inv.find(p => C.esGramos(p.medida) && Number.isInteger(Number(p.saldo)));
+  const envase = inv.find(p => !C.esGramos(p.medida));
+  const lineas = [esencia, envase].filter(Boolean).map(p => ({ producto: p.nombre, medida: p.medida, cantidad: Number(p.saldo) }));
+  log('I11 productos (con su cantidad actual):', JSON.stringify(lineas));
+  const trozos = (t, x) => { const s = typeof x === 'string' ? x : JSON.stringify(x); for (let i = 0; i < Math.min(s.length, 4200); i += 700) log(`I11 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
+  const P = { paso: t => log(`I11 paso: ${t}`), error: t => log(`I11 error: ${t}`) };
+  const { registrarSaldo } = require('./saldo-pos');
+  const dia = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  for (const [nombre, ls, fecha] of [['hoy', lineas, dia(Date.now())], ['ayer', lineas.slice(0, 1), dia(Date.now() - 86400000)]]) {
+    try {
+      const r = await registrarSaldo(ls, {}, P, { simulacro: true, fecha, diagnostico: trozos });
+      trozos(`resultado ${nombre}`, r);
+    } catch (e) { log(`I11 ${nombre}: falló: ${e.message}`); }
+  }
+  log('Recorrido 11 terminado: no se guardó ni cambió nada.');
+}
+
 /** Tercera vuelta: abrir (sin guardar) los formularios de gasto, compra e inventario. */
 async function correrFormularios() {
   log('Recorrido 3 (solo lectura): formularios de gasto, compra e inventario…');
@@ -812,4 +834,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { ESCRITURA, ponerCandado, correrFaltantes, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+module.exports = { ESCRITURA, ponerCandado, correrFaltantes, correrSaldo, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };

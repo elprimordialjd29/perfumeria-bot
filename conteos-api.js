@@ -87,7 +87,7 @@ function registrarRutasConteo(app, { soloAdmin, conSesion, db, notificar, leerIn
       const d = await db.detalle(Number(req.params.id));
       if (!d) return res.status(404).json({ error: 'Ese conteo no existe.' });
       sinCache(res);
-      res.json({ ...d, resumen: C.resumenConteo(d.lineas) });
+      res.json({ ...d, resumen: C.resumenConteo(d.lineas), aPasar: C.lineasParaPasar(d.lineas).length });
     } catch (e) { fallo(res, e, 'No pude cargar el conteo.'); }
   });
 

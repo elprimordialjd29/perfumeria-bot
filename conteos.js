@@ -162,4 +162,14 @@ function pedidoConteo(t) {
   return null;
 }
 
-module.exports = { proximaSorpresa, debeCrearSorpresa, pedidoConteo, leerCantidad, tolerancia, evaluarLinea, paraContar, elegirSorpresa, resumenConteo, mensajeConteo, esGramos };
+/**
+ * Lo que se pasa a VectorPOS al aprobar: faltantes, sobrantes y lo que cuadró sin moverse.
+ * «Revisar» (se vendió mientras contaban) y lo que cuadró solo con el inicio no se pasan:
+ * escribir esa cantidad crearía un faltante o sobrante falso en VectorPOS.
+ */
+function lineasParaPasar(lineas) {
+  return lineas.filter(l => l.contado != null && (l.estado === 'faltante' || l.estado === 'sobrante'
+    || (l.estado === 'ok' && Number(l.esperado_inicio) === Number(l.esperado_fin))));
+}
+
+module.exports = { proximaSorpresa, debeCrearSorpresa, pedidoConteo, leerCantidad, tolerancia, evaluarLinea, paraContar, elegirSorpresa, resumenConteo, mensajeConteo, esGramos, lineasParaPasar };

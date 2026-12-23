@@ -132,3 +132,75 @@ test('mensajeConteo: dice cuántos productos quedaron sin contar', () => {
   assert.match(m.texto, /Sin contar: 1 producto/);
   assert.match(m.voz, /1 sin contar/);
 });
+
+test('lineasParaPasar: solo faltantes, sobrantes y lo que cuadró sin moverse; nunca «revisar» ni «sin contar»', () => {
+  const lineas = [
+    { producto: 'FALTA', contado: 10, esperado_inicio: 20, esperado_fin: 20, estado: 'faltante' },
+    { producto: 'SOBRA', contado: 5, esperado_inicio: 3, esperado_fin: 3, estado: 'sobrante' },
+    { producto: 'QUIETO', contado: 7, esperado_inicio: 7, esperado_fin: 7, estado: 'ok' },
+    { producto: 'VENDIDO', contado: 9, esperado_inicio: 9, esperado_fin: 8, estado: 'ok' }, // se vendió mientras contaban
+    { producto: 'DUDA', contado: 4, esperado_inicio: 9, esperado_fin: 8, estado: 'revisar' },
+    { producto: 'NADA', contado: null, esperado_inicio: 2, esperado_fin: 2, estado: 'sin contar' },
+  ];
+  assert.deepEqual(C.lineasParaPasar(lineas).map(l => l.producto), ['FALTA', 'SOBRA', 'QUIETO']);
+});
+
+// ── Aprobar y pasar a VectorPOS (saldo-pos.js) ──
+function dbFalsa(estado = 'terminado') {
+  const llamadas = [];
+  const c = { id: 7, estado, terminado: new Date('2026-12-23T20:00:00Z') };
+  const lineas = [{ producto: 'JADORE FEM', medida: 'Gramos', contado: 12.5, esperado_inicio: 300, esperado_fin: 300, estado: 'faltante' }];
+  return {
+    llamadas, c,
+    async marcarAprobando(id) { await new Promise(r => setTimeout(r, 5)); if (c.estado !== 'terminado') return false; c.estado = 'aprobando'; llamadas.push('aprobando'); return true; },
+    async marcarAprobado(id, reg) { c.estado = 'aprobado'; llamadas.push(`aprobado:${reg}`); },
+    async soltarAprobando(id) { if (c.estado === 'aprobando') c.estado = 'terminado'; llamadas.push('soltar'); },
+    async detalle(id) { return { conteo: c, lineas }; },
+  };
+}
+
+test('aprobar: dos aprobaciones a la vez escriben en VectorPOS una sola vez', async () => {
+  const { aprobar } = require('../saldo-pos');
+  const db = dbFalsa();
+  let escrituras = 0;
+  const registrar = async () => { escrituras++; await new Promise(r => setTimeout(r, 20)); return { registro: 'R1', lineas: 1 }; };
+  const [a, b] = await Promise.all([aprobar({ db, id: 7, registrar }), aprobar({ db, id: 7, registrar })]);
+  assert.equal(escrituras, 1);
+  assert.equal(db.c.estado, 'aprobado');
+  assert.equal([a, b].filter(r => r.ok).length, 1);
+  assert.match([a, b].find(r => !r.ok).texto, /ya se est[aá] pasando|ya se pas[oó]/);
+});
+
+test('aprobar: lo que se manda a registrar son las líneas aprobadas con la fecha del conteo', async () => {
+  const { aprobar } = require('../saldo-pos');
+  const db = dbFalsa();
+  let recibido;
+  await aprobar({ db, id: 7, registrar: async (lineas, estado, P, o) => { recibido = { lineas, o }; return { registro: 'R1', lineas: 1 }; } });
+  assert.deepEqual(recibido.lineas.map(l => [l.producto, l.cantidad]), [['JADORE FEM', 12.5]]);
+  assert.equal(recibido.o.fecha, '2026-12-23');
+});
+
+test('aprobar: si falla antes de «Guardar registro» se puede repetir; si falla después, no', async () => {
+  const { aprobar } = require('../saldo-pos');
+  const antes = dbFalsa();
+  const r1 = await aprobar({ db: antes, id: 7, registrar: async () => { throw new Error('no encontré el producto'); } });
+  assert.equal(r1.ok, false);
+  assert.equal(antes.c.estado, 'terminado');
+  assert.match(r1.texto, /No se guardó nada/);
+
+  const despues = dbFalsa();
+  const r2 = await aprobar({ db: despues, id: 7, registrar: async (l, estado) => { estado.clic = true; throw new Error('se cayó la página'); } });
+  assert.equal(r2.ok, false);
+  assert.equal(despues.c.estado, 'aprobando'); // no se deja repetir: podría duplicarse
+  assert.match(r2.texto, /revisa VectorPOS → Registro de saldo antes de repetir/);
+});
+
+test('aprobar en simulacro: no marca aprobado y deja repetir', async () => {
+  const { aprobar } = require('../saldo-pos');
+  const db = dbFalsa();
+  const r = await aprobar({ db, id: 7, simulacro: true, registrar: async (l, e, P, o) => ({ simulacro: o.simulacro, lineas: l.length }) });
+  assert.equal(r.ok, true);
+  assert.equal(db.c.estado, 'terminado');
+  assert.match(r.texto, /[Ee]nsayo/);
+  assert.ok(!db.llamadas.some(x => x.startsWith('aprobado')));
+});
