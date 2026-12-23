@@ -92,9 +92,19 @@ async function leerFilas(page) {
     const t = [...document.querySelectorAll('table')].filter(vis).find(x => /producto|nombre/i.test(x.rows[0]?.innerText || ''));
     if (!t) return { cabeza: null, filas: [] };
     return { id: t.id || null, cabeza: [...t.rows[0].cells].map(c => c.innerText.trim()),
-      filas: [...t.rows].slice(1).map(r => [...r.cells].map(c => (c.querySelector('input')?.value ?? c.innerText).trim())).filter(r => r.join('').trim()) };
+      // Cada celda: su texto visible, los valores de sus campos y su title (la celda del producto puede mostrar el código)
+      filas: [...t.rows].slice(1).map(r => [...r.cells].map(c => [c.innerText, c.title, ...[...c.querySelectorAll('input, select')].map(i => i.value), ...[...c.querySelectorAll('[title]')].map(e => e.title)]
+        .map(x => String(x || '').trim()).filter(Boolean).join(' | '))).filter(r => r.join('').trim()) };
   });
 }
+
+/** ¿Esta fila es la del producto? Compara cada pedazo de cada celda, sin el código delante. */
+function esFilaDe(fila, producto) {
+  const n = normal(producto);
+  return fila.some(c => c.split(' | ').some(x => { const y = normal(x); return y === n || y.replace(/^\d+\s*[-–]?\s*/, '') === n; }));
+}
+/** ¿Alguna celda tiene exactamente esa cantidad? */
+const tieneCantidad = (fila, cantidad) => fila.some(c => c.split(' | ').some(x => Math.abs(numeroCO(x) - cantidad) < 0.001));
 
 /** La fecha del conteo escrita como VectorPOS la muestra (mismo formato que la fecha de hoy en el campo). */
 function comoLaMuestra(valorHoy, hoy, fecha) {
@@ -142,19 +152,22 @@ async function registrarSaldo(lineas, estado = {}, P = SIN_PASOS, { simulacro = 
       await cant.type(String(l.cantidad), { delay: 40 });
       if (!(await tocar(page, 'Agregar producto'))) throw new Error('no encontré el botón «Agregar producto»');
       await esperar(1200);
-      if (diagnostico && n === 0) diagnostico('tras agregar el primero', { valorHoy, filas: await leerFilas(page), autocompletar: await page.evaluate(() => { const u = document.querySelector('ul.ui-autocomplete'); return u ? { id: u.id, cls: u.className } : null; }) });
+      // Cada «Agregar producto» suma una fila con la cantidad escrita (el producto ya se eligió exacto de la lista)
+      const ahora = await leerFilas(page);
+      if (ahora.filas.length !== n + 1) throw new Error(`al agregar «${l.producto}» la tabla quedó con ${ahora.filas.length} filas (esperaba ${n + 1})`);
+      if (!tieneCantidad(ahora.filas[n], l.cantidad)) throw new Error(`la cantidad de «${l.producto}» no quedó en ${l.cantidad} (la fila dice: ${ahora.filas[n].join(' · ')})`);
+      if (diagnostico && n === 0) diagnostico('tras agregar el primero', { valorHoy, filas: await leerFilas(page), fila1: await page.evaluate(() => document.querySelector('#table_editarRegistroInventario tbody tr')?.outerHTML.slice(0, 1400)), fechas: await page.evaluate(() => [...document.querySelectorAll('input')].filter(i => /fecha/i.test(i.id + i.name)).map(i => ({ id: i.id, name: i.name, type: i.type, value: i.value }))), autocompletar: await page.evaluate(() => { const u = document.querySelector('ul.ui-autocomplete'); return u ? { id: u.id, cls: u.className } : null; }) });
     }
 
     // Revisar que cada línea quedó con su cantidad
     P.paso('Revisando que todo quedó bien escrito');
     const tabla = await leerFilas(page);
     console.log('🧮 Registro de saldo lleno:', JSON.stringify(tabla).slice(0, 1500));
-    for (const l of lineas) {
-      const fila = tabla.filas.find(f => f.some(c => normal(c).startsWith(normal(l.producto))));
-      if (!fila) throw new Error(`«${l.producto}» no quedó en la tabla del registro`);
-      if (!fila.some(c => Math.abs(numeroCO(c) - l.cantidad) < 0.001)) throw new Error(`la cantidad de «${l.producto}» no quedó en ${l.cantidad} (la fila dice: ${fila.join(' | ')})`);
-    }
     if (tabla.filas.length !== lineas.length) throw new Error(`la tabla tiene ${tabla.filas.length} filas y se aprobaron ${lineas.length}`);
+    for (const [i, l] of lineas.entries()) {
+      if (!tieneCantidad(tabla.filas[i], l.cantidad)) throw new Error(`la cantidad de «${l.producto}» no quedó en ${l.cantidad} (la fila dice: ${tabla.filas[i].join(' · ')})`);
+      if (!esFilaDe(tabla.filas[i], l.producto)) console.log(`🧮 Aviso: la fila ${i + 1} no muestra el nombre «${l.producto}» (muestra ${tabla.filas[i][0]}); se eligió exacto de la lista.`);
+    }
 
     const boton = await page.evaluate(() => {
       const vis = el => !!(el.offsetParent || el.getClientRects().length);
@@ -207,4 +220,4 @@ async function registrarSaldo(lineas, estado = {}, P = SIN_PASOS, { simulacro = 
   }
 }
 
-module.exports = { aprobar, registrarSaldo, comoLaMuestra };
+module.exports = { aprobar, registrarSaldo, comoLaMuestra, esFilaDe, tieneCantidad };

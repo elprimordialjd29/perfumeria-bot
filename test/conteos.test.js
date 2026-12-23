@@ -204,3 +204,14 @@ test('aprobar en simulacro: no marca aprobado y deja repetir', async () => {
   assert.match(r.texto, /[Ee]nsayo/);
   assert.ok(!db.llamadas.some(x => x.startsWith('aprobado')));
 });
+
+test('esFilaDe y tieneCantidad: la celda del producto puede traer el código delante o en un campo', () => {
+  const { esFilaDe, tieneCantidad } = require('../saldo-pos');
+  const fila = ['100000001 | 212 VIP BLACK', 'Nuevo', '318', '166.2575', ''];
+  assert.equal(esFilaDe(fila, '212 VIP BLACK'), true);
+  assert.equal(esFilaDe(['100000001 212 VIP BLACK', '318'], '212 VIP BLACK'), true);
+  assert.equal(esFilaDe(fila, '212 VIP'), false); // no confunde un nombre con otro más largo
+  assert.equal(tieneCantidad(fila, 318), true);
+  assert.equal(tieneCantidad(['x | 12,5'], 12.5), true);
+  assert.equal(tieneCantidad(fila, 31), false);
+});
