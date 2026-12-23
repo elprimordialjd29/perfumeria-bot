@@ -236,6 +236,29 @@ async function clicExacto(page, texto) {
   }, texto);
 }
 
+/**
+ * Prueba REAL de 1 producto (solo con el dueño presente y su «sí»): SALDO_PRUEBA="NOMBRE|cantidad".
+ * Escribe un Registro de saldo de verdad con ese producto y esa cantidad.
+ */
+async function correrSaldoReal() {
+  const [producto, cant] = String(process.env.SALDO_PRUEBA || '').split('|');
+  const cantidad = Number(cant);
+  if (!producto || !(cantidad >= 0)) { log('Prueba real de saldo: falta SALDO_PRUEBA="NOMBRE|cantidad". No se hizo nada.'); return null; }
+  const p = (await monitor.consultarTodoInventario({ fresco: true })).find(x => x.nombre === producto);
+  if (!p) { log(`Prueba real de saldo: no encontré «${producto}» en el inventario. No se hizo nada.`); return null; }
+  log(`Prueba REAL de saldo: ${producto} — ${cantidad} (VectorPOS dice ${p.saldo} ${p.medida})`);
+  const estado = {};
+  const P = { paso: t => log(`SR paso: ${t}`), error: t => log(`SR error: ${t}`) };
+  try {
+    const r = await require('./saldo-pos').registrarSaldo([{ producto, medida: p.medida, cantidad }], estado, P, { simulacro: false });
+    log('SR resultado:', JSON.stringify(r));
+    return { ok: true, producto, cantidad, antes: p.saldo, medida: p.medida, r };
+  } catch (e) {
+    log(`SR falló (${estado.clic ? 'DESPUÉS de tocar Guardar: revisar VectorPOS' : 'antes de guardar: no se guardó nada'}): ${e.message}`);
+    return { ok: false, producto, cantidad, clic: !!estado.clic, error: e.message };
+  }
+}
+
 /** Recorrido 11: ensayo del Registro de saldo con candado: llena 2 productos y NO toca «Guardar registro». */
 async function correrSaldo() {
   log('Recorrido 11: ensayo del Registro de saldo (con candado, no se guarda)…');
@@ -853,4 +876,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { ESCRITURA, ponerCandado, correrFaltantes, correrSaldo, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+module.exports = { ESCRITURA, ponerCandado, correrFaltantes, correrSaldo, correrSaldoReal, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };

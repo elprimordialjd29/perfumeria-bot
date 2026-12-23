@@ -648,7 +648,11 @@ async function postIniciar() {
           const r = await require('./perdidas').revisar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }).catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))) });
           console.log('🔎 Pérdidas: primera revisión', JSON.stringify({ primeraVez: r.cambios?.primeraVez, resumen: r.resumen, aviso: !!r.mensaje }));
         } else if (/perdidas/i.test(process.env.EXPLORAR)) await require('./perdidas-pos').probar();
-        else if (/^saldo/i.test(process.env.EXPLORAR)) await exp.correrSaldo();
+        else if (/^saldo-real/i.test(process.env.EXPLORAR)) {
+          const r = await exp.correrSaldoReal();
+          if (r) avisarAdmin(r.ok ? `✅ *Prueba real del Registro de saldo hecha*\n${r.producto}: ${r.cantidad} (antes VectorPOS decía ${r.antes}).\nMíralo en VectorPOS → Registro de saldo.`
+            : `❌ La prueba real del Registro de saldo falló: ${r.error}${r.clic ? '\n_Revisa VectorPOS → Registro de saldo antes de repetir._' : '\n_No se guardó nada._'}`);
+        } else if (/^saldo/i.test(process.env.EXPLORAR)) await exp.correrSaldo();
         else if (/faltantes/i.test(process.env.EXPLORAR)) await exp.correrFaltantes();
         else if (/ajuste/i.test(process.env.EXPLORAR)) await exp.correrAjuste();
         else if (/simulacro/i.test(process.env.EXPLORAR)) await require('./ventas').simulacro();
