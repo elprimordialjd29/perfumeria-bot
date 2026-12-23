@@ -15,6 +15,7 @@ export function vistaConteo(h, avisar, esAdmin) {
   const raiz = h('section', { class: 'conteo-vista' });
   const zonaContar = h('div', { class: 'conteo-zona', 'aria-live': 'polite' }, h('div', { class: 'esqueleto conteo-esqueleto' }));
   const zonaAdmin = esAdmin ? h('div', { class: 'conteo-zona' }) : null;
+  const detalle = h('div', { class: 'conteo-detalle-zona' }); // se conserva al recargar la lista
   raiz.append(
     h('header', { class: 'rep-cabecera' }, h('h1', {}, 'Conteo')),
     h('p', { class: 'nota conteo-intro' }, esAdmin
@@ -115,7 +116,6 @@ export function vistaConteo(h, avisar, esAdmin) {
       try { const r = await (await pedirBot('/api/panel/conteo', { metodo: 'POST', cuerpo: { tipo: 'mensual' } })).json(); avisar(`Conteo abierto: ${r.productos} productos.`); cargarContar(); cargarAdmin(); }
       catch (e) { avisar(e.message); abrir.disabled = false; }
     });
-    const detalle = h('div', { class: 'conteo-detalle-zona' });
     let lista;
     try { lista = (await (await pedirBot('/api/panel/conteos')).json()).conteos || []; }
     catch (e) { zonaAdmin.replaceChildren(h('p', { class: 'nota' }, e.message)); return; }
