@@ -255,6 +255,25 @@ async function correrSaldo() {
       trozos(`resultado ${nombre}`, r);
     } catch (e) { log(`I11 ${nombre}: falló: ${e.message}`); }
   }
+  // Qué manda «Guardar registro» y cómo se llena la fecha oculta (solo lectura: se leen los scripts de la página)
+  try {
+    const { browser, page } = await monitor.crearSesionPOS({ background: true });
+    try {
+      await ponerCandado(page, []);
+      const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+      await page.goto(`${base}/index.php?r=movinv/editarRegistroInventario&modo=crear&idSyA=A21431100100001`, { waitUntil: 'networkidle2', timeout: 30000 });
+      const r = await page.evaluate(async () => {
+        const claves = ['txtFechaRegistroInventario', 'txtFechaVisibleRegistroInventario', 'btnGuardarRegistroInventario', 'hidRegistroNuevo', 'txtCantidadRegistro'];
+        const fuentes = [...document.scripts].map(s => ({ src: s.src || 'inline', txt: s.src ? null : s.textContent }));
+        for (const f of fuentes) if (f.src !== 'inline' && f.src.startsWith(location.origin) && !/jquery|bootstrap|fontawesome|datatables|select2|sweetalert/i.test(f.src)) { try { f.txt = await (await fetch(f.src)).text(); } catch { /* sin acceso */ } }
+        const trozos = [];
+        for (const f of fuentes) for (const k of claves) { let i = (f.txt || '').indexOf(k); let n = 0; while (i >= 0 && n++ < 3) { trozos.push({ src: f.src.slice(-60), k, t: f.txt.slice(Math.max(0, i - 300), i + 500) }); i = f.txt.indexOf(k, i + 1); } }
+        return { scripts: fuentes.map(f => f.src.slice(-70)), trozos };
+      });
+      const s = JSON.stringify(r);
+      for (let i = 0; i < Math.min(s.length, 14000); i += 700) log(`I11 scripts [${i / 700 | 0}]`, s.slice(i, i + 700));
+    } finally { await browser.close().catch(() => {}); }
+  } catch (e) { log(`I11 scripts: ${e.message}`); }
   log('Recorrido 11 terminado: no se guardó ni cambió nada.');
 }
 
