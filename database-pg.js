@@ -147,6 +147,11 @@ async function configPorClaves(claves) {
   return q('select key, value from config where key = any($1)', [claves]);
 }
 
+// Cierra la conexión (para las pruebas)
+async function cerrar() {
+  if (pool) { const p = pool; pool = null; listo = null; await p.end(); }
+}
+
 // Para el aviso de arranque: confirma que la conexión funciona
 async function probar() {
   const [r] = await q('select current_database() as db, (select count(*) from ventas) as ventas, (select count(*) from config) as config');
@@ -156,5 +161,5 @@ async function probar() {
 module.exports = {
   registrarVenta, importarVenta, obtenerVentas, guardarDatosPOS, obtenerDatosPOS,
   agregarProducto, obtenerProductos, guardarConfig, leerConfig,
-  todasConfig, configPorPrefijo, configPorClaves, probar, q,
+  todasConfig, configPorPrefijo, configPorClaves, probar, q, cerrar,
 };
