@@ -241,9 +241,9 @@ async function clicExacto(page, texto) {
  * Escribe un Registro de saldo de verdad con ese producto y esa cantidad.
  */
 async function correrSaldoReal() {
-  const [producto, cant] = String(process.env.SALDO_PRUEBA || '').split('|');
-  const cantidad = Number(cant);
-  if (!producto || !(cantidad >= 0)) { log('Prueba real de saldo: falta SALDO_PRUEBA="NOMBRE|cantidad". No se hizo nada.'); return null; }
+  const prueba = require('./saldo-pos').leerPrueba(process.env.SALDO_PRUEBA);
+  if (!prueba) { log('Prueba real de saldo: falta SALDO_PRUEBA="NOMBRE|cantidad" o la cantidad no es clara. No se hizo nada.'); return null; }
+  const { producto, cantidad } = prueba;
   const p = (await monitor.consultarTodoInventario({ fresco: true })).find(x => x.nombre === producto);
   if (!p) { log(`Prueba real de saldo: no encontré «${producto}» en el inventario. No se hizo nada.`); return null; }
   log(`Prueba REAL de saldo: ${producto} — ${cantidad} (VectorPOS dice ${p.saldo} ${p.medida})`);

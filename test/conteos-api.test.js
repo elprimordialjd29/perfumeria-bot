@@ -101,3 +101,15 @@ test('admin: abrir el conteo del mes con todo menos insumos; no si ya hay uno ab
     assert.equal(db.llamadas.crear[0].tipo, 'mensual');
   } finally { srv.close(); }
 });
+
+test('terminar sin poder leer VectorPOS: el aviso al dueño lo dice', async () => {
+  const db = dbFalsa(), avisos = [];
+  const { srv, pedir } = await servidor({ db, notificar: async t => avisos.push(t), leerInventario: async () => { throw new Error('caído'); }, quienesTrabajaron: async () => [] });
+  try {
+    const t = await pedir('POST', '/api/panel/conteo/7/terminar', 'vend');
+    assert.equal(t.status, 200);
+    await new Promise(r => setTimeout(r, 50));
+    assert.equal(avisos.length, 1);
+    assert.match(avisos[0], /No pude leer VectorPOS al terminar/);
+  } finally { srv.close(); }
+});

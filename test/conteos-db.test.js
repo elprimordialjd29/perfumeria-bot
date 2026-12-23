@@ -93,3 +93,13 @@ test('cancelar solo cierra lo abierto; anteriorTerminado da la fecha del conteo 
 });
 
 test.after(async () => { if (D) await D.cerrar(); });
+
+test('terminar recuerda si se pudo leer VectorPOS al final (fin_leido)', { skip: saltar }, async () => {
+  await D.borrarTodo();
+  const a = await D.crearConteo({ tipo: 'mensual', vence: null, abiertoPor: 'admin', items });
+  await D.terminar(a, 'Ana', new Map()); // no se pudo leer
+  assert.equal((await D.detalle(a)).conteo.fin_leido, false);
+  const b = await D.crearConteo({ tipo: 'mensual', vence: null, abiertoPor: 'admin', items });
+  await D.terminar(b, 'Ana', new Map([['JADORE FEM', 300], ['TAPA PLANA 100ML', 30]]));
+  assert.equal((await D.detalle(b)).conteo.fin_leido, true);
+});

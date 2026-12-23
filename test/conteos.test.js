@@ -221,3 +221,36 @@ test('fechasEnLista: VectorPOS guarda el registro con un día menos; se busca de
   const f = fechasEnLista('2027-01-01');
   for (const x of ['2027-01-01', '01/01/2027', '01 Ene', '2026-12-31', '31/12/2026', '31 Dic']) assert.ok(f.includes(x), x);
 });
+
+test('aprobar: si al terminar no se pudo leer VectorPOS, no escribe y deja repetir', async () => {
+  const { aprobar } = require('../saldo-pos');
+  const db = dbFalsa();
+  db.c.fin_leido = false;
+  let escrituras = 0;
+  const r = await aprobar({ db, id: 7, registrar: async () => { escrituras++; return { registro: 'R', lineas: 1 }; } });
+  assert.equal(escrituras, 0);
+  assert.equal(r.ok, false);
+  assert.match(r.texto, /no pude leer VectorPOS/i);
+  assert.equal(db.c.estado, 'terminado');
+});
+
+test('revisarFila: la fila nueva debe ser del producto elegido y con su cantidad', () => {
+  const { revisarFila } = require('../saldo-pos');
+  const l = { producto: '9PM ORIGINAL', cantidad: 1 };
+  assert.equal(revisarFila(['9PM ORIGINAL | 115200018 | 9PM ORIGINAL | 1', 'Nuevo', '1', '138333', 'Quitar producto'], l), null);
+  assert.match(revisarFila(['212 VIP BLACK | 100000001 | 212 VIP BLACK | 1', 'Nuevo', '1', '166.2575', ''], l), /no es de «9PM ORIGINAL»/);
+  assert.match(revisarFila(['9PM ORIGINAL | 115200018 | 9PM ORIGINAL | 1', 'Nuevo', '2', '138333', ''], l), /cantidad/);
+  // la cantidad debe estar en la columna «Nueva cantidad», no en el costo ni en el código
+  assert.match(revisarFila(['9PM ORIGINAL | 115200018 | 9PM ORIGINAL | 1', 'Nuevo', '5', '1', ''], l), /cantidad/);
+});
+
+test('leerPrueba: SALDO_PRUEBA necesita nombre y una cantidad clara', () => {
+  const { leerPrueba } = require('../saldo-pos');
+  assert.deepEqual(leerPrueba('9PM ORIGINAL|1'), { producto: '9PM ORIGINAL', cantidad: 1 });
+  assert.deepEqual(leerPrueba('JADORE|12,5'), { producto: 'JADORE', cantidad: 12.5 });
+  assert.deepEqual(leerPrueba('ENVASE|1.000'), { producto: 'ENVASE', cantidad: 1000 });
+  assert.equal(leerPrueba('9PM ORIGINAL|'), null);
+  assert.equal(leerPrueba('9PM ORIGINAL'), null);
+  assert.equal(leerPrueba('|3'), null);
+  assert.equal(leerPrueba(''), null);
+});

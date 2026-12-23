@@ -27,6 +27,10 @@ async function aprobar({ db, id, registrar = registrarSaldo, P = SIN_PASOS, simu
   const estado = {};
   try {
     const d = await db.detalle(id);
+    if (d.conteo.fin_leido === false) {
+      await db.soltarAprobando(id);
+      return { ok: false, texto: '⚠️ No lo pasé a VectorPOS: al terminar el conteo no pude leer VectorPOS, así que no sé qué se vendió mientras contaban. Pasar esas cantidades podría crear sobrantes falsos.' };
+    }
     const pasar = C.lineasParaPasar(d.lineas).map(l => ({ producto: l.producto, medida: l.medida, cantidad: Number(l.contado) }));
     if (!pasar.length) {
       await db.soltarAprobando(id);
@@ -114,6 +118,24 @@ function comoLaMuestra(valorHoy, hoy, fecha) {
   return f ? f[1] : null;
 }
 
+/** Columna «Nueva cantidad» de la tabla (2 si no se encuentra). */
+const columnaCantidad = cabeza => { const i = (cabeza || []).findIndex(c => /nueva cantidad/i.test(c)); return i >= 0 ? i : 2; };
+
+/** ¿La fila recién agregada es del producto elegido y tiene su cantidad en «Nueva cantidad»? Devuelve el error o null. */
+function revisarFila(fila, l, iCantidad = 2) {
+  if (!fila || !esFilaDe([fila[0] || ''], l.producto)) return `la fila nueva no es de «${l.producto}» (dice: ${String(fila?.[0] || '').split(' | ')[0]})`;
+  if (!(Math.abs(numeroCO(String(fila[iCantidad] || '').split(' | ')[0]) - l.cantidad) < 0.001)) return `la cantidad de «${l.producto}» no quedó en ${l.cantidad} (la fila dice: ${fila.join(' · ')})`;
+  return null;
+}
+
+/** SALDO_PRUEBA="NOMBRE|cantidad" → { producto, cantidad } o null si falta algo o la cantidad no es clara. */
+function leerPrueba(texto) {
+  const s = String(texto || ''), i = s.lastIndexOf('|');
+  if (i < 0) return null;
+  const producto = s.slice(0, i).trim(), cantidad = C.leerCantidad(s.slice(i + 1));
+  return producto && cantidad != null ? { producto, cantidad } : null;
+}
+
 /** Cómo puede aparecer la fecha en la lista de registros: la del conteo o un día menos (así lo guarda VectorPOS). */
 function fechasEnLista(fecha) {
   const MESES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -166,7 +188,8 @@ async function registrarSaldo(lineas, estado = {}, P = SIN_PASOS, { simulacro = 
       // Cada «Agregar producto» suma una fila con la cantidad escrita (el producto ya se eligió exacto de la lista)
       const ahora = await leerFilas(page);
       if (ahora.filas.length !== n + 1) throw new Error(`al agregar «${l.producto}» la tabla quedó con ${ahora.filas.length} filas (esperaba ${n + 1})`);
-      if (!tieneCantidad(ahora.filas[n], l.cantidad)) throw new Error(`la cantidad de «${l.producto}» no quedó en ${l.cantidad} (la fila dice: ${ahora.filas[n].join(' · ')})`);
+      const malo = revisarFila(ahora.filas[n], l, columnaCantidad(ahora.cabeza));
+      if (malo) throw new Error(malo);
       if (diagnostico && n === 0) diagnostico('tras agregar el primero', { valorHoy, filas: await leerFilas(page), fila1: await page.evaluate(() => document.querySelector('#table_editarRegistroInventario tbody tr')?.outerHTML.slice(0, 1400)), fechas: await page.evaluate(() => [...document.querySelectorAll('input')].filter(i => /fecha/i.test(i.id + i.name)).map(i => ({ id: i.id, name: i.name, type: i.type, value: i.value }))), autocompletar: await page.evaluate(() => { const u = document.querySelector('ul.ui-autocomplete'); return u ? { id: u.id, cls: u.className } : null; }) });
     }
 
@@ -176,8 +199,8 @@ async function registrarSaldo(lineas, estado = {}, P = SIN_PASOS, { simulacro = 
     console.log('🧮 Registro de saldo lleno:', JSON.stringify(tabla).slice(0, 1500));
     if (tabla.filas.length !== lineas.length) throw new Error(`la tabla tiene ${tabla.filas.length} filas y se aprobaron ${lineas.length}`);
     for (const [i, l] of lineas.entries()) {
-      if (!tieneCantidad(tabla.filas[i], l.cantidad)) throw new Error(`la cantidad de «${l.producto}» no quedó en ${l.cantidad} (la fila dice: ${tabla.filas[i].join(' · ')})`);
-      if (!esFilaDe(tabla.filas[i], l.producto)) console.log(`🧮 Aviso: la fila ${i + 1} no muestra el nombre «${l.producto}» (muestra ${tabla.filas[i][0]}); se eligió exacto de la lista.`);
+      const malo = revisarFila(tabla.filas[i], l, columnaCantidad(tabla.cabeza));
+      if (malo) throw new Error(malo);
     }
 
     const boton = await page.evaluate(() => {
@@ -228,4 +251,4 @@ async function registrarSaldo(lineas, estado = {}, P = SIN_PASOS, { simulacro = 
   }
 }
 
-module.exports = { aprobar, registrarSaldo, comoLaMuestra, esFilaDe, tieneCantidad, fechasEnLista };
+module.exports = { aprobar, registrarSaldo, comoLaMuestra, esFilaDe, tieneCantidad, fechasEnLista, revisarFila, leerPrueba };

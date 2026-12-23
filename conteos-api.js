@@ -59,7 +59,8 @@ function registrarRutasConteo(app, { soloAdmin, conSesion, db, notificar, leerIn
       const contadoPor = [...new Set(evaluadas.map(l => l.contado_por).filter(Boolean))];
       const trabajaron = await quienesTrabajaron(id).catch(() => []);
       const m = C.mensajeConteo({ tipo: det?.conteo?.tipo, contadoPor, lineas: evaluadas, resumen: C.resumenConteo(evaluadas), trabajaron });
-      await notificar(m.texto, m.voz);
+      const aviso = esperadoFin.size ? '' : '⚠️ _No pude leer VectorPOS al terminar: lo que se vendió mientras contaban no se tuvo en cuenta, y este conteo no se puede pasar a VectorPOS._\n\n';
+      await notificar(aviso + m.texto, m.voz);
     } catch (e) { console.error('🧮 Conteo: no pude avisar al dueño —', e.message); }
   });
 

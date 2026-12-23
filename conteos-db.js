@@ -38,6 +38,8 @@ function preparar() {
         valor numeric,
         primary key (conteo_id, producto)
       );
+      -- false: al tocar «Terminé» no se pudo leer VectorPOS (lo esperado al final es una copia del inicio)
+      alter table conteos add column if not exists fin_leido boolean;
     `).catch(e => { listo = null; throw e; });
   }
   return listo;
@@ -78,8 +80,8 @@ async function guardarLinea(id, producto, contado, quien) {
 
 /** Cierra el conteo y compara con lo esperado al abrir y al terminar. */
 async function terminar(id, quien, esperadoFin = new Map()) {
-  const cerrado = await q(`update conteos set estado = 'terminado', terminado = now(), terminado_por = $2
-                           where id = $1 and estado = 'abierto' returning id`, [id, quien]);
+  const cerrado = await q(`update conteos set estado = 'terminado', terminado = now(), terminado_por = $2, fin_leido = $3
+                           where id = $1 and estado = 'abierto' returning id`, [id, quien, esperadoFin.size > 0]);
   if (!cerrado.length) throw new Error('Ese conteo ya no está abierto.');
   const lineas = await q('select * from conteo_lineas where conteo_id = $1 order by categoria, producto', [id]);
   const evaluadas = lineas.map(l => {
