@@ -653,6 +653,80 @@ async function correrEnsayoVenta() {
   log('Recorrido 8 terminado: no se guardó, cobró ni imprimió nada.');
 }
 
+// Recorrido 9 (solo lectura, con candado): cómo se registra un ajuste o conteo de inventario en VectorPOS.
+// Candado: solo salen GET que no suenen a guardar/borrar; todo POST/PUT/DELETE y websockets se cortan.
+const ESCRITURA = /guardar|grabar|save|store|update|delete|borrar|elimin|anular|ajustar|aplicar|procesar|registrar|insert|crear\b|create|confirm|aprobar|imprim|print/i;
+async function correrAjuste() {
+  log('Recorrido 9: pantallas de ajuste/conteo de inventario (solo lectura, con candado)…');
+  const { browser, page } = await monitor.crearSesionPOS();
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)); for (let i = 0; i < Math.min(s.length, 6300); i += 700) log(`I9 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
+  const bloqueados = [];
+  const candado = async (pg) => {
+    await pg.evaluateOnNewDocument(() => { window.WebSocket = function () { throw new Error('candado'); }; if (navigator.sendBeacon) navigator.sendBeacon = () => false; });
+    await pg.setRequestInterception(true);
+    pg.on('request', (r) => {
+      const u = r.url(); const ruta = (u.match(/[?&]r=([\w/]+)/) || [])[1] || '';
+      const ok = r.method() === 'GET' && !/^http:\/\/localhost/.test(u) && !ESCRITURA.test(ruta);
+      if (ok) return r.continue();
+      bloqueados.push(`${r.method()} ${ruta || u.slice(0, 80)}`);
+      r.abort('blockedbyclient');
+    });
+  };
+  try {
+    await candado(page);
+    // Menú del back office: todo lo que hable de inventario
+    await page.goto(`${base}/`, { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    const menu = (await leerEnlaces(page)).filter(e => /inventar|ajuste|conteo|toma|movinv|movimiento|kardex|existencia|stock|bodega|traslado|insumo/i.test(e.texto + ' ' + e.href));
+    trozos('menu', [...new Set(menu.map(m => `${m.seccion ? m.seccion + ' › ' : ''}${m.texto}=${ruta(m.href)}`))]);
+    const rutas = [...new Set(['movinv/registro', 'movinv/index', 'movinv/admin', 'inventario/index', 'inventario/conteo', 'inventario/ajuste', 'inventario/admin', 'kardex/index', 'productos/inventario', ...menu.map(m => ruta(m.href)).filter(r => /^[\w-]+\/[\w-]+$/.test(r) && !ESCRITURA.test(r))])].slice(0, 18);
+    for (const r of rutas) {
+      try {
+        await page.goto(`${base}/index.php?r=${r}`, { waitUntil: 'networkidle2', timeout: 25000 });
+        await esperar(900);
+        if (/login|site\/index$/i.test(page.url()) && r !== 'site/index') { log(`I9 ${r}: redirige a ${page.url()}`); continue; }
+        const v = await leerVisible(page);
+        trozos(`pantalla ${r}`, { url: page.url(), titulos: v.titulos, campos: v.campos, botones: v.botones.slice(0, 50), tablas: v.tablas, filas: await leerTabla(page, 12) });
+        const enlaces = (await leerEnlaces(page)).filter(x => /create|crear|nuevo|agregar|registrar|ajuste|conteo|toma/i.test(x.texto + x.href)).map(x => `${x.texto}=${ruta(x.href)}`);
+        if (enlaces.length) trozos(`enlaces ${r}`, [...new Set(enlaces)].slice(0, 20));
+      } catch (e) { log(`I9 ${r}: error ${e.message}`); }
+    }
+    // Abrir (sin guardar) el formulario «Crear registro» de movimientos de inventario
+    await page.goto(`${base}/index.php?r=movinv/registro`, { waitUntil: 'networkidle2', timeout: 25000 }).catch(() => {});
+    await esperar(800);
+    const boton = (await leerVisible(page)).botones.find(b => /crear|nuevo|registrar|agregar/i.test(b));
+    if (boton) {
+      trozos('boton crear', { boton, detalle: await describirBoton(page, boton) });
+      await clicExacto(page, boton);
+      await esperar(3500);
+      const v = await leerVisible(page);
+      trozos('formulario', { url: page.url(), titulos: v.titulos, campos: v.campos, botones: v.botones.slice(0, 40) });
+      trozos('forms', (await leerPantalla(page)).forms.map(f => ({ accion: f.accion, metodo: f.metodo, campos: f.campos, botones: f.botones })));
+      trozos('scripts', await page.evaluate(() => [...document.scripts].map(s => s.src || '').filter(s => /movinv|inventar|ajuste/i.test(s))));
+    }
+    // Caja (app): botón Inventario
+    const app = await browser.newPage();
+    await app.setViewport({ width: 1366, height: 900 });
+    await monitor._loginApp(app, process.env.VECTORPOS_USER, process.env.VECTORPOS_PASS);
+    await candado(app);
+    await app.goto('https://app.vectorpos.com.co/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    await esperar(2500);
+    trozos('app boton Inventario', await describirBoton(app, 'Inventario'));
+    await clicExacto(app, 'Inventario');
+    await esperar(4000);
+    const pags = await browser.pages();
+    for (const pg of pags.slice(-2)) {
+      const v = await leerVisible(pg).catch(() => null);
+      if (v) trozos(`app tras Inventario ${pg.url().slice(0, 80)}`, { titulos: v.titulos, campos: v.campos.slice(0, 30), botones: v.botones.filter(b => !/\$/.test(b)).slice(0, 60), tablas: v.tablas });
+    }
+  } finally {
+    trozos('BLOQUEADOS (no salieron)', [...new Set(bloqueados)].slice(0, 40));
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido 9 terminado: no se guardó ni cambió nada.');
+}
+
 async function correr() {
   log('Recorrido de solo lectura por VectorPOS…');
   const mapa = { fecha: new Date().toISOString(), sitios: [] };
@@ -676,4 +750,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+module.exports = { correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
