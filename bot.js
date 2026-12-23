@@ -657,6 +657,12 @@ async function postIniciar() {
       .then(() => { try { fs.unlinkSync(rutaFoto); } catch(_) {} })
   );
 
+  // Pérdidas de inventario: cada noche revisa faltantes, anulaciones y conteos de VectorPOS
+  require('./perdidas').iniciar({
+    notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' })
+      .catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))),
+  });
+
   // Estado del bot y del servidor (pestaña «Estado» de la web) + avisos de caídas
   require('./salud').iniciar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }) })
     .catch(e => console.error('🩺 Estado:', e.message));

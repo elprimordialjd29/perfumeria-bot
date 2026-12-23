@@ -133,4 +133,52 @@ function mensajeCambios(c, r) {
   return { texto, voz: voz.replace(/[*_]/g, '') };
 }
 
-module.exports = { numeroCO, parsearDetalle, parsearAnulaciones, parsearRegistros, armarEstado, compararEstado, resumenMes, mensajeCambios, nombreMes };
+// ── Revisión nocturna ──
+const CLAVE = 'perdidas_estado';
+let _falloAvisado = null;
+const db = () => require('./database');
+const mesAnterior = hoy => { const [a, m] = hoy.split('-').map(Number); return m === 1 ? `${a - 1}-12-01` : `${a}-${String(m - 1).padStart(2, '0')}-01`; };
+const sinDiagnostico = ({ bloqueados, ...e }) => e;
+
+/** Lee VectorPOS, compara con lo guardado y avisa lo nuevo. Dependencias inyectables para las pruebas. */
+async function revisar({
+  leer = r => require('./perdidas-pos').leerPerdidas(r),
+  cargar = async () => { try { return JSON.parse(await db().leerConfig(CLAVE) || 'null'); } catch { return null; } },
+  guardar = e => db().guardarConfig(CLAVE, JSON.stringify(e)),
+  notificar = async () => {},
+  hoy = require('./monitor-pos').fechaHoy(),
+} = {}) {
+  const actual = sinDiagnostico(await leer({ desde: mesAnterior(hoy), hasta: hoy }));
+  if (!actual.leidoOk) {
+    if (_falloAvisado !== hoy) { _falloAvisado = hoy; await notificar('⚠️ No pude revisar los faltantes de VectorPOS hoy. Lo intento de nuevo mañana.'); }
+    return { cambios: null, resumen: null, mensaje: null };
+  }
+  const previo = await cargar();
+  const cambios = compararEstado(previo, actual);
+  const resumen = resumenMes(actual, hoy.slice(0, 7));
+  const mensaje = mensajeCambios(cambios, resumen);
+  await guardar(actual);
+  if (mensaje) await notificar(mensaje.texto, mensaje.voz);
+  return { cambios, resumen, mensaje };
+}
+
+/** Programa la revisión cada noche a las 9:40 p. m. (Bogotá). */
+function iniciar({ notificar }) {
+  require('node-cron').schedule('40 21 * * *', () => {
+    revisar({ notificar }).catch(e => console.error('🔎 Pérdidas: revisión nocturna —', e.message));
+  }, { timezone: 'America/Bogota' });
+  console.log('🔎 Pérdidas: revisión nocturna programada (9:40 p. m.)');
+}
+
+/** Resumen del mes desde lo guardado (para el chat, Telegram y la web). */
+async function textoPerdidas({ hoy = require('./monitor-pos').fechaHoy() } = {}) {
+  let e = null;
+  try { e = JSON.parse(await db().leerConfig(CLAVE) || 'null'); } catch { /* sin estado */ }
+  if (!e) return { texto: '🔎 Todavía no he revisado los faltantes de VectorPOS. La primera revisión es esta noche a las 9:40 p. m.', voz: 'Todavía no he revisado los faltantes. Lo hago esta noche.' };
+  const r = resumenMes(e, hoy.slice(0, 7));
+  const m = mensajeCambios({ primeraVez: true }, r);
+  const hace = Math.round((Date.now() - e.at) / 3600000);
+  return { texto: m.texto.replace('\n\n_Desde hoy te aviso cada noche si aparece algo nuevo._', '') + `\n\n_Revisado hace ${hace} h · cada noche te aviso lo nuevo._`, voz: m.voz, resumen: r };
+}
+
+module.exports = { revisar, iniciar, textoPerdidas, CLAVE, numeroCO, parsearDetalle, parsearAnulaciones, parsearRegistros, armarEstado, compararEstado, resumenMes, mensajeCambios, nombreMes };

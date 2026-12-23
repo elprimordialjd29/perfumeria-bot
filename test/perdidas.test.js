@@ -105,3 +105,43 @@ test('mensajeCambios la primera vez manda un resumen', () => {
   assert.match(m.texto, /^📋/);
   assert.match(m.texto, /\$489\.760/);
 });
+
+// ── revisar (Task 3) ──
+function falsos({ guardado = null, leido }) {
+  const llamadas = { notificar: [], guardar: [] };
+  return {
+    llamadas,
+    deps: {
+      cargar: async () => guardado,
+      guardar: async e => { llamadas.guardar.push(e); guardado = e; },
+      notificar: async t => { llamadas.notificar.push(t); },
+      leer: async () => leido,
+      hoy: '2026-12-23',
+    },
+  };
+}
+
+test('revisar: la primera vez manda un solo resumen y guarda', async () => {
+  const leido = estado({ lineas: [linea('2026-12-02', 'A', 1, 489760)], registros: [{ fecha: '2026-12-03', items: 8 }] });
+  const { llamadas, deps } = falsos({ leido });
+  await P.revisar(deps);
+  assert.equal(llamadas.notificar.length, 1);
+  assert.match(llamadas.notificar[0], /^📋/);
+  assert.equal(llamadas.guardar.length, 1);
+});
+
+test('revisar: sin novedades no avisa', async () => {
+  const leido = estado({ lineas: [linea('2026-12-02', 'A')], registros: [{ fecha: '2026-12-03', items: 8 }] });
+  const { llamadas, deps } = falsos({ guardado: leido, leido });
+  await P.revisar(deps);
+  assert.equal(llamadas.notificar.length, 0);
+});
+
+test('revisar: si la lectura falla no guarda y avisa', async () => {
+  const previo = estado({ lineas: [linea('2026-12-02', 'A')], registros: [{ fecha: '2026-12-03', items: 8 }] });
+  const { llamadas, deps } = falsos({ guardado: previo, leido: estado({ leidoOk: false }) });
+  await P.revisar(deps);
+  assert.equal(llamadas.guardar.length, 0);
+  assert.equal(llamadas.notificar.length, 1);
+  assert.match(llamadas.notificar[0], /No pude revisar los faltantes de VectorPOS hoy/);
+});
