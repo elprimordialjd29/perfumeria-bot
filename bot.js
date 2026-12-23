@@ -71,6 +71,12 @@ if (errores.length > 0) {
 }
 
 const ADMIN_ID   = process.env.TELEGRAM_ADMIN_ID;
+
+// Aviso al dueño por Telegram (si el Markdown falla, se manda sin formato)
+function avisarAdmin(t) {
+  return bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' })
+    .catch(() => bot.sendMessage(ADMIN_ID, String(t).replace(/[*_]/g, '')));
+}
 const TOKEN      = process.env.TELEGRAM_TOKEN;
 const PORT       = parseInt(process.env.PORT) || 3000;
 
@@ -416,6 +422,20 @@ bot.on('callback_query', async (callbackQuery) => {
     }
     return;
   }
+  if (datos === 'c:abrir') {
+    const chatId = callbackQuery.message?.chat?.id;
+    await bot.answerCallbackQuery(callbackQuery.id, { text: 'Abriendo el conteo…' }).catch(() => {});
+    await bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: callbackQuery.message.message_id }).catch(() => {});
+    if (String(chatId) !== String(ADMIN_ID)) return;
+    try {
+      const r = await require('./conteos-programa').abrirMensual({ db: require('./conteos-db'), leerInventario: o => require('./monitor-pos').consultarTodoInventario(o) });
+      await avisarAdmin(r.texto);
+    } catch (e) {
+      console.error('🧮 Abrir conteo:', e.message);
+      await bot.sendMessage(chatId, '❌ No pude abrir el conteo. Intenta de nuevo en un minuto.').catch(() => {});
+    }
+    return;
+  }
   try {
     const manejado = await reportes.manejarCallbackContenido(bot, callbackQuery);
     if (!manejado) await bot.answerCallbackQuery(callbackQuery.id);
@@ -661,9 +681,13 @@ async function postIniciar() {
   );
 
   // Pérdidas de inventario: cada noche revisa faltantes, anulaciones y conteos de VectorPOS
-  require('./perdidas').iniciar({
-    notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' })
-      .catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))),
+  require('./perdidas').iniciar({ notificar: avisarAdmin });
+
+  // Conteos de inventario: sorpresa semanal, vencimientos y recordatorio del conteo del mes
+  require('./conteos-programa').programar({
+    notificar: avisarAdmin,
+    preguntar: (t, botones) => bot.sendMessage(ADMIN_ID, t, { reply_markup: { inline_keyboard: botones } }),
+    leerInventario: o => require('./monitor-pos').consultarTodoInventario(o),
   });
 
   // Estado del bot y del servidor (pestaña «Estado» de la web) + avisos de caídas

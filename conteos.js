@@ -131,4 +131,30 @@ function mensajeConteo({ tipo, contadoPor = [], lineas = [], resumen, trabajaron
   return { texto: partes.join('\n').replace(/\n{3,}/g, '\n\n').trim(), voz: voz.join(' ').replace(/[*_]/g, '') };
 }
 
-module.exports = { leerCantidad, tolerancia, evaluarLinea, paraContar, elegirSorpresa, resumenConteo, mensajeConteo, esGramos };
+// ── Sorpresa semanal (hora de Bogotá = UTC−5, sin horario de verano) ──
+const BOGOTA_MS = 5 * 3600000;
+const enBogota = d => new Date(new Date(d).getTime() - BOGOTA_MS); // sus campos UTC son la hora de Bogotá
+
+/** Momento al azar de la semana que empieza en `lunes`: cualquier día, de 10:00 a 17:59. */
+function proximaSorpresa(lunes, azar = Math.random) {
+  const b = enBogota(lunes);
+  const dia = Math.floor(azar() * 7), minuto = Math.floor(azar() * 480);
+  return new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate() + dia, 10, minuto) + BOGOTA_MS);
+}
+
+/** ¿Toca crear la sorpresa ya? Solo en horario de tienda (10:00 a 18:59) y si no hay otro conteo abierto. */
+function debeCrearSorpresa({ ahora = new Date(), proxima, abierto }) {
+  if (!proxima || abierto || new Date(ahora) < new Date(proxima)) return false;
+  const h = enBogota(ahora).getUTCHours();
+  return h >= 10 && h < 19;
+}
+
+/** Lo que el dueño pide por chat sobre los conteos: 'abrir', 'estado' o null. */
+function pedidoConteo(t) {
+  const x = String(t || '');
+  if (/\b(abr[eaií]\w*|abramos)\b.{0,25}\b(conteo|inventario)\b/i.test(x) && !/\bcaja\b/i.test(x)) return 'abrir';
+  if (/c[oó]mo\s+va\s+(el\s+)?(conteo|inventario)|estado\s+del\s+conteo|qui[eé]n\s+(est[aá]\s+)?contando/i.test(x)) return 'estado';
+  return null;
+}
+
+module.exports = { proximaSorpresa, debeCrearSorpresa, pedidoConteo, leerCantidad, tolerancia, evaluarLinea, paraContar, elegirSorpresa, resumenConteo, mensajeConteo, esGramos };

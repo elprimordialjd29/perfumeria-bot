@@ -91,3 +91,37 @@ test('resumenConteo y mensajeConteo: faltante en pesos, quién contó y quién t
   const bien = C.mensajeConteo({ tipo: 'mensual', contadoPor: ['Ana'], lineas: [lineas[1]], resumen: C.resumenConteo([lineas[1]]), trabajaron: [] });
   assert.match(bien.texto, /cuadr|Todo bien|sin diferencias/i);
 });
+
+// ── Task 4: sorpresa semanal y chat ──
+const horaBogota = d => Number(new Date(d).toLocaleString('en-US', { timeZone: 'America/Bogota', hour: 'numeric', hour12: false }));
+const diaBogota = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+
+test('proximaSorpresa: entre el lunes y el domingo de esa semana, de 10:00 a 17:59 en Bogotá', () => {
+  const lunes = new Date('2026-12-28T05:05:00Z'); // lunes 00:05 en Bogotá
+  const dias = new Set();
+  for (let semilla = 1; semilla < 60; semilla++) {
+    const p = C.proximaSorpresa(lunes, azarFijo(semilla * 7919 + 12345));
+    const h = horaBogota(p);
+    assert.ok(h >= 10 && h <= 17, `hora ${h}`);
+    const d = diaBogota(p);
+    assert.ok(d >= '2026-12-28' && d <= '2027-01-03', d);
+    dias.add(d);
+  }
+  assert.ok(dias.size >= 4, 'reparte los días');
+});
+
+test('debeCrearSorpresa: solo si ya llegó la hora, no hay otro abierto y es horario de tienda', () => {
+  const proxima = new Date('2026-12-29T16:00:00Z'); // 11:00 Bogotá
+  assert.equal(C.debeCrearSorpresa({ ahora: new Date('2026-12-29T15:59:00Z'), proxima, abierto: false }), false);
+  assert.equal(C.debeCrearSorpresa({ ahora: new Date('2026-12-29T16:05:00Z'), proxima, abierto: false }), true);
+  assert.equal(C.debeCrearSorpresa({ ahora: new Date('2026-12-29T16:05:00Z'), proxima, abierto: true }), false);
+  assert.equal(C.debeCrearSorpresa({ ahora: new Date('2026-12-30T02:00:00Z'), proxima, abierto: false }), false); // 9 p. m.
+  assert.equal(C.debeCrearSorpresa({ ahora: new Date('2026-12-30T15:10:00Z'), proxima, abierto: false }), true);  // al otro día 10:10
+  assert.equal(C.debeCrearSorpresa({ ahora: new Date('2026-12-29T16:05:00Z'), proxima: null, abierto: false }), false);
+});
+
+test('pedidoConteo: abrir el conteo o preguntar cómo va', () => {
+  for (const t of ['abre el conteo del mes', 'abrir inventario del mes', 'abramos el conteo', 'Chu, abre el inventario']) assert.equal(C.pedidoConteo(t), 'abrir', t);
+  for (const t of ['¿cómo va el conteo?', 'como va el inventario', 'estado del conteo', 'quién está contando']) assert.equal(C.pedidoConteo(t), 'estado', t);
+  for (const t of ['inventario completo', 'abre la caja', 'cuánto se ha perdido', 'conteo de ventas de hoy']) assert.equal(C.pedidoConteo(t), null, t);
+});
