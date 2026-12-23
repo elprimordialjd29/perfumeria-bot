@@ -624,7 +624,8 @@ async function postIniciar() {
         if (hecha === process.env.EXPLORAR) return;
         await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
         const exp = require('./explorar-pos');
-        if (/ajuste/i.test(process.env.EXPLORAR)) await exp.correrAjuste();
+        if (/faltantes/i.test(process.env.EXPLORAR)) await exp.correrFaltantes();
+        else if (/ajuste/i.test(process.env.EXPLORAR)) await exp.correrAjuste();
         else if (/simulacro/i.test(process.env.EXPLORAR)) await require('./ventas').simulacro();
         else if (/ensayo/i.test(process.env.EXPLORAR)) await exp.correrEnsayoVenta(); else if (/venta/i.test(process.env.EXPLORAR)) await exp.correrVenta(); else if (/filas/i.test(process.env.EXPLORAR)) await exp.correrCompraFilas(); else if (/compra/i.test(process.env.EXPLORAR)) await exp.correrCompra(); else if (/gasto/i.test(process.env.EXPLORAR)) await exp.correrGasto(); else if (/form/i.test(process.env.EXPLORAR)) await exp.correrFormularios();
         else if (/caja/i.test(process.env.EXPLORAR)) await exp.correrCaja();

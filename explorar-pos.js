@@ -727,6 +727,73 @@ async function correrAjuste() {
   log('Recorrido 9 terminado: no se guardó ni cambió nada.');
 }
 
+// Recorrido 10 (solo lectura, con candado): detalle de «Faltantes y sobrantes» y de los registros de saldo.
+async function correrFaltantes() {
+  log('Recorrido 10: detalle de faltantes y registros de saldo (solo lectura)…');
+  const { browser, page } = await monitor.crearSesionPOS();
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)); for (let i = 0; i < Math.min(s.length, 5600); i += 700) log(`F10 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
+  const bloqueados = [];
+  await page.evaluateOnNewDocument(() => { window.WebSocket = function () { throw new Error('candado'); }; });
+  await page.setRequestInterception(true);
+  page.on('request', (r) => {
+    const u = r.url(); const ruta = (u.match(/[?&]r=([\w/]+)/) || [])[1] || '';
+    if (r.method() === 'GET' && !/^http:\/\/localhost/.test(u) && !ESCRITURA.test(ruta)) return r.continue();
+    bloqueados.push(`${r.method()} ${ruta || u.slice(0, 80)}`); r.abort('blockedbyclient');
+  });
+  // Enlaces/acciones de cada fila de la tabla principal (botones «Ver» sin texto)
+  const accionesFilas = () => page.evaluate(() => {
+    const t = [...document.querySelectorAll('table')].sort((a, b) => b.rows.length - a.rows.length)[0];
+    if (!t) return [];
+    return [...t.rows].slice(1, 8).map(r => ({
+      celdas: [...r.cells].map(c => c.innerText.trim()).join(' | '),
+      acciones: [...r.querySelectorAll('a, button, [onclick]')].map(a => ({ href: a.getAttribute('href') || '', onclick: (a.getAttribute('onclick') || '').slice(0, 200), data: JSON.stringify(a.dataset).slice(0, 200), cls: String(a.className).slice(0, 40), title: a.title || '' })),
+    }));
+  });
+  const leerDespues = async (nombre) => {
+    await esperar(2500);
+    const v = await leerVisible(page);
+    trozos(`${nombre} vista`, { url: page.url(), titulos: v.titulos, tablas: v.tablas });
+    trozos(`${nombre} filas`, await page.evaluate(() => {
+      const vis = el => !!(el.offsetParent || el.getClientRects().length);
+      return [...document.querySelectorAll('table')].filter(vis).map(t => [...t.rows].slice(0, 25).map(r => [...r.cells].map(c => c.innerText.trim().replace(/\s+/g, ' ').slice(0, 35)).join(' | ')));
+    }));
+  };
+  try {
+    for (const r of ['insumos/faltantes', 'movinv/registro']) {
+      await page.goto(`${base}/index.php?r=${r}`, { waitUntil: 'networkidle2', timeout: 25000 });
+      await esperar(1000);
+      const filas = await accionesFilas();
+      trozos(`${r} acciones`, filas);
+      // Abrir el «Ver» de las dos primeras filas (solo GET o ventana de lectura)
+      for (const [i, f] of filas.slice(0, 2).entries()) {
+        const ver = f.acciones.find(a => /ver|view|detalle|eye|search|zoom/i.test(a.href + a.onclick + a.cls + a.title + a.data)) || f.acciones[0];
+        if (!ver) continue;
+        if (ver.href && !/^#|javascript/i.test(ver.href)) { await page.goto(new URL(ver.href, base).href, { waitUntil: 'networkidle2', timeout: 25000 }).catch(e => log('F10 ir', e.message)); }
+        else {
+          await page.evaluate((i) => {
+            const t = [...document.querySelectorAll('table')].sort((a, b) => b.rows.length - a.rows.length)[0];
+            const a = [...t.rows][i + 1].querySelector('a, button, [onclick]'); a?.click();
+          }, i);
+        }
+        await leerDespues(`${r} ver ${i}`);
+        await page.goto(`${base}/index.php?r=${r}`, { waitUntil: 'networkidle2', timeout: 25000 }).catch(() => {});
+        await esperar(800);
+      }
+    }
+    // Quién modifica: correcciones/movinv y auditoría del mes
+    for (const r of ['correcciones/movinv', 'correcciones/index', 'auditoria/index']) {
+      await page.goto(`${base}/index.php?r=${r}&fechaInicial=2026-12-01&fechaFinal=2026-12-23`, { waitUntil: 'networkidle2', timeout: 25000 }).catch(() => {});
+      await leerDespues(r);
+    }
+  } finally {
+    trozos('BLOQUEADOS', [...new Set(bloqueados)].slice(0, 30));
+    await browser.close().catch(() => {});
+  }
+  log('Recorrido 10 terminado: no se guardó ni cambió nada.');
+}
+
 async function correr() {
   log('Recorrido de solo lectura por VectorPOS…');
   const mapa = { fecha: new Date().toISOString(), sitios: [] };
@@ -750,4 +817,4 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+module.exports = { correrFaltantes, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
