@@ -453,7 +453,7 @@ async function procesarMensaje(texto, esAdmin = true) {
   if (require('./asistente').pideBriefing(t)) return await require('./asistente').respuestaBriefing();
 
   // ── Registrar gastos («se pagó el arriendo, 1 millón») — muestra resumen y pide confirmar ──
-  if (/\b(faltantes?|p[eé]rdid[ao]s?|sobrantes?|perdiendo|robando|robos?|robaron|anulaci)/i.test(t) && !/\bcr[ií]tic|potencial/i.test(t) && !/\b(compr|vend[ií]|gast)/i.test(t)) return (await require('./perdidas').textoPerdidas()).texto;
+  if (require('./perdidas').esPreguntaPerdidas(t)) return esAdmin ? (await require('./perdidas').textoPerdidas()).texto : '⛔ Solo el administrador puede ver las pérdidas de inventario.';
   if (require('./ventas').pareceVenta(t)) return await require('./ventas').prepararVenta(t, { esAdmin });
   if (require('./compras').pareceCompra(t)) return await require('./compras').prepararCompra(t, { esAdmin });
   if (registros.pareceGasto(t)) return await registros.prepararGasto(t, { esAdmin });

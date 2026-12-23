@@ -36,29 +36,42 @@ function parsearRegistros(filas) {
 const claveLinea = l => `${l.fecha}|${l.codigo}|${l.concepto}`;
 const claveAnulacion = a => `${a.fecha}|${a.hora}|${a.factura}|${a.producto}`;
 
-function armarEstado({ lineas = [], anulaciones = [], registros = [], leidoOk = true }) {
+function armarEstado({ lineas = [], anulaciones = [], registros = [], leidoOk = true, desde = '' }) {
   return {
-    at: Date.now(), leidoOk: !!leidoOk,
+    at: Date.now(), leidoOk: !!leidoOk, desde,
     lineas: Object.fromEntries(lineas.map(l => [claveLinea(l), l])),
     anulaciones: Object.fromEntries(anulaciones.map(a => [claveAnulacion(a), a])),
     registros: Object.fromEntries(registros.map(r => [r.fecha, r])),
   };
 }
 
+// Lo de antes que todavía cae dentro del rango leído ahora (al cambiar de mes, lo viejo sale del rango)
+const enRango = (fecha, actual) => !actual.desde || fecha >= actual.desde;
+const cuantos = (obj, actual) => Object.values(obj || {}).filter(x => enRango(x.fecha, actual)).length;
+
+/** ¿Se puede comparar? No, si la lectura falló o si una tabla que tenía datos vino vacía (error de sesión). */
+function comparable(previo, actual) {
+  if (!actual.leidoOk) return false;
+  if (!previo) return true;
+  for (const k of ['lineas', 'anulaciones', 'registros']) {
+    if (cuantos(previo[k], actual) && !Object.keys(actual[k] || {}).length) return false;
+  }
+  return true;
+}
+
 function compararEstado(previo, actual) {
-  const c = { primeraVez: !previo, faltantesNuevos: [], sobrantesNuevos: [], lineasCambiadas: [], anulacionesNuevas: [], registrosBorrados: [], registrosCambiados: [] };
-  if (!previo) return c;
-  // Lectura fallida, o sin registros cuando antes había: no se puede comparar sin dar falsas alarmas
-  const nRegPrevio = Object.keys(previo.registros || {}).length;
-  if (!actual.leidoOk || (nRegPrevio && !Object.keys(actual.registros).length)) return c;
+  const c = { primeraVez: !previo, faltantesNuevos: [], sobrantesNuevos: [], lineasCambiadas: [], lineasDesaparecidas: [], anulacionesNuevas: [], registrosBorrados: [], registrosCambiados: [] };
+  if (!previo || !comparable(previo, actual)) return c;
 
   for (const [k, l] of Object.entries(actual.lineas)) {
     const antes = previo.lineas?.[k];
     if (!antes) (l.concepto === 'Sobrante' ? c.sobrantesNuevos : c.faltantesNuevos).push(l);
     else if (antes.cantidad !== l.cantidad || Math.round(antes.costo) !== Math.round(l.costo)) c.lineasCambiadas.push({ antes, ahora: l });
   }
+  for (const [k, l] of Object.entries(previo.lineas || {})) if (enRango(l.fecha, actual) && !actual.lineas[k]) c.lineasDesaparecidas.push(l);
   for (const [k, a] of Object.entries(actual.anulaciones)) if (!previo.anulaciones?.[k]) c.anulacionesNuevas.push(a);
   for (const [f, r] of Object.entries(previo.registros || {})) {
+    if (!enRango(f, actual)) continue;
     const ahora = actual.registros[f];
     if (!ahora) c.registrosBorrados.push(r);
     else if (ahora.items !== r.items) c.registrosCambiados.push({ antes: r, ahora });
@@ -111,6 +124,10 @@ function mensajeCambios(c, r) {
     partes.push('🟠 *Cambiaron líneas de un conteo ya hecho:*', ...c.lineasCambiadas.slice(0, 10).map(({ antes, ahora }) => `• ${ahora.nombre} (${fechaCorta(ahora.fecha)}): ${antes.cantidad} → ${ahora.cantidad} · ${pesos(antes.costo)} → ${pesos(ahora.costo)}`), '');
     vozPartes.push('alguien cambió un conteo ya hecho');
   }
+  if (c.lineasDesaparecidas.length) {
+    partes.push('🟠 *Desapareció un faltante de un conteo ya hecho* (alguien pudo «cuadrar» el conteo):', ...c.lineasDesaparecidas.slice(0, 10).map(l => `• ${l.nombre} — ${l.cantidad.toLocaleString('es-CO')} · ${pesos(l.costo)} _(conteo del ${fechaCorta(l.fecha)})_`), '');
+    vozPartes.push('desapareció un faltante de un conteo ya hecho');
+  }
   if (c.registrosBorrados.length) {
     partes.push('🟠 *Borraron un registro de saldo (conteo):*', ...c.registrosBorrados.map(r => `• Conteo del ${fechaCorta(r.fecha)} (${r.items} productos)`), '');
     vozPartes.push('borraron un conteo de inventario');
@@ -148,18 +165,31 @@ async function revisar({
   notificar = async () => {},
   hoy = require('./monitor-pos').fechaHoy(),
 } = {}) {
-  const actual = sinDiagnostico(await leer({ desde: mesAnterior(hoy), hasta: hoy }));
-  if (!actual.leidoOk) {
+  const avisarFallo = async (motivo) => {
+    console.warn('🔎 Pérdidas: no se revisó —', motivo);
     if (_falloAvisado !== hoy) { _falloAvisado = hoy; await notificar('⚠️ No pude revisar los faltantes de VectorPOS hoy. Lo intento de nuevo mañana.'); }
     return { cambios: null, resumen: null, mensaje: null };
-  }
+  };
+  const desde = mesAnterior(hoy);
+  let actual;
+  try { actual = { ...sinDiagnostico(await leer({ desde, hasta: hoy })), desde }; }
+  catch (e) { return avisarFallo(e.message); }
   const previo = await cargar();
+  if (!comparable(previo, actual)) return avisarFallo(actual.leidoOk ? 'una tabla vino vacía cuando antes tenía datos' : 'lectura incompleta');
   const cambios = compararEstado(previo, actual);
   const resumen = resumenMes(actual, hoy.slice(0, 7));
   const mensaje = mensajeCambios(cambios, resumen);
-  await guardar(actual);
+  // Primero el aviso: si no sale, no se guarda y mañana se vuelve a avisar
   if (mensaje) await notificar(mensaje.texto, mensaje.voz);
+  await guardar(actual);
   return { cambios, resumen, mensaje };
+}
+
+/** Preguntas del chat sobre pérdidas (no roba el informe de «faltantes» ni «balance crítico / pérdidas potenciales»). */
+function esPreguntaPerdidas(t) {
+  const x = String(t || '');
+  if (/cr[ií]tic|potencial/i.test(x)) return false;
+  return /(^|[^a-záéíóúñ])(p[eé]rdidas?|perdid[ao]s?|perdiendo|robando|robos?|robaron|anulaci[oó]n(es)?|sobrantes?|faltantes?\s+(en\s+|de\s+|del\s+)?(los\s+|las\s+)?(conteos?|inventarios?\s+f[ií]sicos?))(?=[^a-záéíóúñ]|$)/i.test(x);
 }
 
 /** Programa la revisión cada noche a las 9:40 p. m. (Bogotá). */
@@ -181,4 +211,4 @@ async function textoPerdidas({ hoy = require('./monitor-pos').fechaHoy() } = {})
   return { texto: m.texto.replace('\n\n_Desde hoy te aviso cada noche si aparece algo nuevo._', '') + `\n\n_Revisado hace ${hace} h · cada noche te aviso lo nuevo._`, voz: m.voz, resumen: r };
 }
 
-module.exports = { revisar, iniciar, textoPerdidas, CLAVE, numeroCO, parsearDetalle, parsearAnulaciones, parsearRegistros, armarEstado, compararEstado, resumenMes, mensajeCambios, nombreMes };
+module.exports = { esPreguntaPerdidas, comparable, revisar, iniciar, textoPerdidas, CLAVE, numeroCO, parsearDetalle, parsearAnulaciones, parsearRegistros, armarEstado, compararEstado, resumenMes, mensajeCambios, nombreMes };

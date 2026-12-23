@@ -145,3 +145,67 @@ test('revisar: si la lectura falla no guarda y avisa', async () => {
   assert.equal(llamadas.notificar.length, 1);
   assert.match(llamadas.notificar[0], /No pude revisar los faltantes de VectorPOS hoy/);
 });
+
+// ── Correcciones de la revisión final ──
+test('cambio de mes: los registros que salen del rango no se anuncian como borrados', () => {
+  const previo = P.armarEstado({ desde: '2026-11-01', leidoOk: true, lineas: [linea('2026-11-05', 'A')], registros: [{ fecha: '2026-11-05', items: 3 }, { fecha: '2026-12-03', items: 8 }] });
+  const actual = P.armarEstado({ desde: '2026-12-01', leidoOk: true, lineas: [], registros: [{ fecha: '2026-12-03', items: 8 }] });
+  const c = P.compararEstado(previo, actual);
+  assert.equal(c.registrosBorrados.length, 0);
+  assert.equal(c.lineasDesaparecidas.length, 0);
+});
+
+test('una línea de faltante que desaparece (conteo «cuadrado») se anuncia', () => {
+  const regs = [{ fecha: '2026-12-22', items: 6 }];
+  const previo = P.armarEstado({ desde: '2026-11-01', leidoOk: true, lineas: [linea('2026-12-21', 'X', 9, 5000, 'JADORE FEM'), linea('2026-12-21', 'Y')], registros: regs });
+  const actual = P.armarEstado({ desde: '2026-11-01', leidoOk: true, lineas: [linea('2026-12-21', 'Y')], registros: regs });
+  const c = P.compararEstado(previo, actual);
+  assert.equal(c.lineasDesaparecidas.length, 1);
+  const m = P.mensajeCambios(c, P.resumenMes(actual, '2026-12'));
+  assert.match(m.texto, /JADORE FEM/);
+  assert.match(m.texto, /desapareci/i);
+});
+
+test('lectura sin faltantes cuando antes había: no se compara ni se guarda', async () => {
+  const regs = [{ fecha: '2026-12-03', items: 8 }];
+  const previo = P.armarEstado({ desde: '2026-11-01', leidoOk: true, lineas: [linea('2026-12-02', 'A')], registros: regs });
+  const vacio = P.armarEstado({ desde: '2026-11-01', leidoOk: true, lineas: [], registros: regs });
+  assert.equal(P.compararEstado(previo, vacio).lineasDesaparecidas.length, 0);
+  const { llamadas, deps } = falsos({ guardado: previo, leido: vacio });
+  deps.hoy = '2026-12-24';
+  await P.revisar(deps);
+  assert.equal(llamadas.guardar.length, 0);
+});
+
+test('lectura sin anulaciones cuando antes había: no se guarda', async () => {
+  const regs = [{ fecha: '2026-12-03', items: 8 }];
+  const anul = [{ fecha: '2026-12-12', hora: '12:03:50', producto: 'R', cantidad: 1, valor: 100, factura: '1', registro: 'a', anulo: 'b', tipo: '', motivo: '' }];
+  const previo = P.armarEstado({ desde: '2026-11-01', leidoOk: true, lineas: [linea('2026-12-02', 'A')], anulaciones: anul, registros: regs });
+  const sinAnul = P.armarEstado({ desde: '2026-11-01', leidoOk: true, lineas: [linea('2026-12-02', 'A')], anulaciones: [], registros: regs });
+  const { llamadas, deps } = falsos({ guardado: previo, leido: sinAnul });
+  deps.hoy = '2026-12-25';
+  await P.revisar(deps);
+  assert.equal(llamadas.guardar.length, 0);
+});
+
+test('si el aviso no sale, no se guarda (se reintenta la próxima noche)', async () => {
+  const leido = estado({ lineas: [linea('2026-12-02', 'A')], registros: [{ fecha: '2026-12-03', items: 8 }] });
+  const { llamadas, deps } = falsos({ leido });
+  deps.notificar = async () => { throw new Error('Telegram caído'); };
+  await assert.rejects(P.revisar(deps));
+  assert.equal(llamadas.guardar.length, 0);
+});
+
+test('si VectorPOS no deja entrar, avisa «No pude revisar» y no guarda', async () => {
+  const { llamadas, deps } = falsos({ leido: null });
+  deps.leer = async () => { throw new Error('login falló'); };
+  deps.hoy = '2026-12-26';
+  await P.revisar(deps);
+  assert.equal(llamadas.guardar.length, 0);
+  assert.match(llamadas.notificar[0] || '', /No pude revisar los faltantes de VectorPOS hoy/);
+});
+
+test('esPreguntaPerdidas: pérdidas sí; el informe de faltantes y «robot» no', () => {
+  for (const t of ['cuánto se ha perdido este mes', '¿me están robando?', 'pérdidas de inventario', 'anulaciones del mes', 'faltantes de los conteos', 'sobrantes']) assert.equal(P.esPreguntaPerdidas(t), true, t);
+  for (const t of ['faltantes', 'faltante de mercancía', 'robot', 'pérdidas potenciales', 'balance crítico', 'vendí un perfume']) assert.equal(P.esPreguntaPerdidas(t), false, t);
+});

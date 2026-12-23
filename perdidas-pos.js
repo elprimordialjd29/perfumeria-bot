@@ -67,7 +67,7 @@ async function leerPerdidas({ desde, hasta }) {
   } finally {
     await browser.close().catch(() => {});
   }
-  return { ...armarEstado({ lineas, anulaciones, registros, leidoOk }), bloqueados: [...new Set(bloqueados)] };
+  return { ...armarEstado({ lineas, anulaciones, registros, leidoOk, desde }), bloqueados: [...new Set(bloqueados)] };
 }
 
 /** Prueba de lectura (EXPLORAR=perdidas-N): solo deja el resultado en el log. */
