@@ -118,4 +118,18 @@ async function metaDeHoy(estadisticas, respaldo) {
   } catch { return respaldo; }
 }
 
-module.exports = { calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };
+/**
+ * Con la caja abierta, el total de hoy sale de «venta por producto». Si otro informe lo leyó
+ * más tarde, la tarjeta «Hoy» toma esa misma cifra para que las dos digan lo mismo.
+ * No toca un día que VectorPOS ya cerró (ese lo manda «ventas generales»).
+ */
+function ponerHoyEnVivo(datos, total, fecha) {
+  if (!datos || datos.hoy !== fecha || !(total >= 0)) return false;
+  const fila = datos.serie.find(d => d.fecha === fecha);
+  if (fila && !fila.enVivo && fila.totalVentas > 0) return false;
+  if (fila) Object.assign(fila, { totalVentas: total, enVivo: true });
+  else datos.serie.push({ fecha, totalVentas: total, tickets: 0, efectivo: 0, bancolombia: 0, nequi: 0, enVivo: true });
+  return true;
+}
+
+module.exports = { ponerHoyEnVivo, calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };

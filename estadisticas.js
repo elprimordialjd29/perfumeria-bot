@@ -167,4 +167,12 @@ async function generarGraficas(tipos = ORDEN_TODAS) {
   return { tipo: 'fotos', fotos };
 }
 
-module.exports = { obtenerDatos, obtenerDatosRapido, iniciarPrecalentado, calcularMetricas, generarGraficas, ANALISIS, ORDEN_TODAS, sumarDias };
+/** Otro informe leyó las ventas de hoy (caja abierta) más tarde: la tarjeta «Hoy» toma esa cifra. */
+function anotarVentaHoyEnVivo(total, fecha) {
+  if (!_cache) return false;
+  const ok = require('./metricas').ponerHoyEnVivo(_cache.datos, total, fecha);
+  if (ok) _cache.datos.hoyLeidoEn = new Date();
+  return ok;
+}
+
+module.exports = { anotarVentaHoyEnVivo, obtenerDatos, obtenerDatosRapido, iniciarPrecalentado, calcularMetricas, generarGraficas, ANALISIS, ORDEN_TODAS, sumarDias };

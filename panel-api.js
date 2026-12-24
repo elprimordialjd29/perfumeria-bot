@@ -145,6 +145,10 @@ const ID_PENDIENTE = /^[a-f0-9]{6,20}$/;
 const _enCurso = new Map(); // dos pedidos del mismo informe a la vez comparten la consulta
 const _informes = new Map(); // op → { ts, datos } (10 min)
 const INFORME_MS = 10 * 60 * 1000;
+// Ventas de hoy, quién trabajó hoy y medios de pago de hoy: la caja sigue vendiendo,
+// así que se guardan solo 1 minuto para que no muestren una cifra vieja junto a la tarjeta «Hoy»
+const INFORMES_DE_HOY = new Set(['1', '7', '10']);
+const vigenciaInforme = (op) => (INFORMES_DE_HOY.has(String(op)) ? 60 * 1000 : INFORME_MS);
 
 function sacarInforme(agente, op) {
   if (!_enCurso.has(op)) {
@@ -200,7 +204,7 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
       const m = estadisticas.calcularMetricas(r.datos);
       res.set('Cache-Control', 'no-store');
       const analisis = Object.fromEntries(GRAFICAS.map(t => { try { return [t, estadisticas.ANALISIS[t](m)]; } catch { return [t, '']; } }));
-      res.json({ ...m, analisis, generado: r.datos.generado, edadSeg: Math.round(r.edadMs / 1000), actualizando: r.actualizando });
+      res.json({ ...m, analisis, generado: r.datos.generado, hoyLeidoEn: r.datos.hoyLeidoEn || r.datos.generado, edadSeg: Math.round(r.edadMs / 1000), actualizando: r.actualizando });
     } catch (e) {
       console.error('🌐 Panel métricas:', e.message);
       res.status(503).json({ error: 'VectorPOS no respondió. Intenta en un minuto.' });
@@ -230,7 +234,7 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
     try {
       const guardado = _informes.get(op);
       res.set('Cache-Control', 'no-store');
-      if (req.query.fresco !== '1' && guardado && Date.now() - guardado.ts < INFORME_MS) {
+      if (req.query.fresco !== '1' && guardado && Date.now() - guardado.ts < vigenciaInforme(op)) {
         return res.json({ ...guardado.datos, edadSeg: Math.round((Date.now() - guardado.ts) / 1000) });
       }
       res.json({ ...(await sacarInforme(agente, op)), edadSeg: 0 });
@@ -393,4 +397,4 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
   console.log(`🌐 API del panel web lista en /api/panel (orígenes: ${ORIGENES.join(', ')})`);
 }
 
-module.exports = { montar, INFORMES, GRAFICAS };
+module.exports = { montar, INFORMES, GRAFICAS, vigenciaInforme };

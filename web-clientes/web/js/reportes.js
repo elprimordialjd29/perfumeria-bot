@@ -129,6 +129,7 @@ export async function vistaReportes(h, avisar) {
   paneles.decisiones.append(decisiones.vista);
 
   // ── Cifras y gráficas ──
+  const horaBogota = (f) => (f ? new Date(f).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit', hour12: true }) : '—');
   function pintar(m) {
     // Meta de hoy: lo que faltaba al cierre de ayer ÷ días que quedan. Fija en el día; se recalcula tras cada cierre.
     const necesario = m.metaHoy ?? Math.max(0, (m.metaMensual - (m.totalMes - m.totalHoy)) / Math.max(1, m.diasMes - m.diaActual + 1));
@@ -147,7 +148,7 @@ export async function vistaReportes(h, avisar) {
           h('strong', {}, varTxt), ` vs ${m.nombreMesAnt} a la misma fecha (${pesos(m.antMismaFecha)}) · ${m.nombreMesAnt} cerró en ${pesos(m.totalMesAnt)}`)], 'principal'),
       m.hoy !== new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })
         ? tile('Hoy', '—', 'Esperando los datos de hoy')
-        : tile('Hoy', pesos(m.totalHoy), m.ticketsHoy ? `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}` : 'Caja abierta · se cuenta en vivo'),
+        : tile('Hoy', pesos(m.totalHoy), m.ticketsHoy ? `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}` : `Caja abierta · leído a las ${horaBogota(m.hoyLeidoEn || m.generado)}`),
       tile('Meta de hoy', pesos(necesario), `${m.diasMes - m.diaActual + 1} días quedan, contando hoy · se recalcula sola tras cada cierre`),
       tile('Si seguimos a este ritmo', pesos(m.proyeccion),
         `Así cerraría ${m.nombreMesActual}: promedio de ${pesos(m.proyeccion / m.diasMes)} por día × ${m.diasMes} días. `
@@ -249,6 +250,8 @@ export async function vistaReportes(h, avisar) {
       for (const img of r.imagenes || []) hijos.push(h('img', { class: 'grafica-img', src: `data:image/png;base64,${img.png}`, alt: nombre }), informeBonito(h, img.texto));
       for (const t of r.textos || []) hijos.push(informeBonito(h, t));
       cuerpo.replaceChildren(...(hijos.length ? hijos : [h('p', { class: 'nada' }, 'El informe llegó vacío.')]));
+      // «Ventas de hoy» leyó la caja abierta: la tarjeta «Hoy» se pone al día con esa misma cifra
+      if (op === '1') cargar();
       pie.replaceChildren(`Generado ${haceCuanto(r.edadSeg)}`,
         r.edadSeg > 30 ? h('button', { type: 'button', class: 'enlace', onclick: () => abrirInforme(op, nombre, true) }, 'Traer de nuevo') : null);
     } catch (err) {

@@ -1350,22 +1350,6 @@ async function reporteRango(desde, hasta, titulo) {
     }
     await br1.close();
 
-    // "RECARGA" sola = servicio; "RECARGA SHANTAL 33gr..." = producto
-    // "ALCOHOL" / "PREPARAC" = consumibles/servicios, no se listan como productos
-    const esServicio = (nombre) => {
-      const s = (nombre || '').trim().toLowerCase();
-      if (/^prepr?arac|^prep\b/.test(s)) return true;
-      if (/^recarga(\s+\d|\s*$)/.test(s)) return true;
-      if (/^alcohol\b/.test(s)) return true;
-      return false;
-    };
-    const preparaciones      = prodRaw.filter(p => esServicio(p.nombre));
-    const totalPreparaciones = preparaciones.reduce((s, p) => s + (p.valor || 0), 0);
-
-    const prodsPOS = prodRaw
-      .filter(p => !esServicio(p.nombre))
-      .sort((a, b) => b.cantidad - a.cantidad);
-
     const primeraHoraRango = horasData.filter(h => h.total > 0).sort((a, b) => a.hora - b.hora)[0] || null;
 
     const totalDeCajeros   = cajeros.reduce((s, c) => s + c.total,   0);
@@ -1377,10 +1361,16 @@ async function reporteRango(desde, hasta, titulo) {
     // prodRaw (ventas/producto) incluye TODO: productos + preparaciones + alcohol
     // cajeros excluye servicios → da total menor al real
     const totalDeFacturas = facturas.reduce((s, f) => s + (f.total || f.venta || 0), 0);
-    const total   = totalDeFacturas    > 0 ? totalDeFacturas
-                  : totalDeProductos   > 0 ? totalDeProductos
+    // El total sale del mismo informe que la lista por tipo, para que la suma cuadre al peso
+    const total   = totalDeProductos   > 0 ? Math.round(totalDeProductos)
+                  : totalDeFacturas    > 0 ? totalDeFacturas
                   : totalDeCajeros     > 0 ? totalDeCajeros
                   : totalDeVentas;
+    // Caja abierta hoy: la tarjeta «Hoy» de la página toma esta misma lectura
+    if (esDiaUnico && desde === hoyStr && totalDeProductos > 0 && ventas.every(v => !(v.totalVentas > 0))) {
+      estadisticas.anotarVentaHoyEnVivo(Math.round(totalDeProductos), hoyStr);
+    }
+    const horaLectura = new Date().toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit', hour12: true });
     const tickets = ticketsDeCajeros > 0 ? ticketsDeCajeros : ticketsDeVentas > 0 ? ticketsDeVentas : 0;
     const haySales = total > 0;
     const medallas = ['🥇', '🥈', '🥉'];
@@ -1392,7 +1382,7 @@ async function reporteRango(desde, hasta, titulo) {
     const totalDescFacturas = facturas.reduce((s, f) => s + (f.descuento || 0), 0);
 
     let msg = `📊 *REPORTE — ${tituloFinal}*\n`;
-    msg += `_${desde} → ${hasta}_\n\n`;
+    msg += `_${desde} → ${hasta}${desde === hoyStr || hasta === hoyStr ? ` · leído a las ${horaLectura}` : ''}_\n\n`;
     msg += `💰 *Total: $${fp2(total)}*\n`;
     if (totalDescFacturas > 0) msg += `🏷️ Descuentos aplicados: $${fp2(totalDescFacturas)}\n`;
     if (tickets > 0) {
@@ -1418,36 +1408,13 @@ async function reporteRango(desde, hasta, titulo) {
         msg += `\n🕐 *Primera venta:* ${h % 12 || 12}:00 ${ampm}\n`;
       }
 
-      // ── Decidir fuente de datos de productos ──
-      // Si facturas tienen detalle (items), usar datos exactos; si no, distribución proporcional
-      const facturasConItems = facturas.filter(f => f.items?.length > 0);
-      const usarFacturas = facturasConItems.length > 0;
-
-      let productosAMostrar = [];
-      if (usarFacturas) {
-        productosAMostrar = procesarFacturasParaProductos(facturasConItems); // todos
-      } else {
-        const sumaProd = prodsPOS.reduce((s, p) => s + (p.valor || 0), 0);
-        productosAMostrar = prodsPOS.map(p => {
-          const srvProp = sumaProd > 0 && totalPreparaciones > 0
-            ? Math.round((p.valor / sumaProd) * totalPreparaciones) : 0;
-          return {
-            nombre: p.nombre, cantidad: p.cantidad,
-            valorProd: p.valor, valorServicio: srvProp, descuento: 0,
-            valorNeto: p.valor + srvProp,
-          };
-        });
-      }
-
-      if (productosAMostrar.length > 0) {
-        const medallas2 = ['🥇','🥈','🥉','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟'];
-        const posEmoji = (i) => i < medallas2.length ? medallas2[i] : `${i + 1}.`;
-        msg += `\n📦 *Productos vendidos (${productosAMostrar.length}):*\n`;
-        productosAMostrar.forEach((p, i) => {
-          const cat = monitor.inferirCategoria(p.nombre);
-          const uni = cat.startsWith('ESENCIAS') ? 'gr' : 'uds';
-          msg += `${posEmoji(i)} *${p.nombre}*: ${p.cantidad} ${uni}\n`;
-        });
+      // Vendido por tipo: esencias con esencias, envases con envases… con su cantidad y su valor.
+      // Se listan todos, también recargas y preparaciones, y la suma da el total de arriba.
+      if (prodRaw.length > 0) {
+        const mapaCateg = await monitor.obtenerCategoriaProductos().catch(() => ({}));
+        const inv = Object.entries(mapaCateg).map(([nombre, categoria]) => ({ nombre, categoria }));
+        const { agruparPorTipo, textoPorTipo } = require('./ventas-tipo');
+        msg += `\n📦 *Vendido por tipo:*\n` + textoPorTipo(agruparPorTipo(prodRaw, inv));
       }
     }
 
