@@ -132,6 +132,14 @@ async function guardarEstado(clave, valor) {
   );
 }
 
+/** El bloque que sigue hacia atrás desde «hasta» (sin incluirlo), sin pasar de «limite». */
+function bloqueAnterior(hasta, limite, dias) {
+  if (!hasta || hasta <= limite) return null;
+  const fin = sumarDias(hasta, -1);
+  const ini = [sumarDias(fin, -(dias - 1)), limite].sort()[1];
+  return { ini, fin };
+}
+
 // Un ciclo: refresca ayer y hoy, y rellena un poco más del histórico.
 async function sincronizar() {
   if (!activo() || enCurso) return;
@@ -153,15 +161,19 @@ async function sincronizar() {
     for (const f of [ayer, hoy]) await guardarCajerosDia(f, await monitor.extraerVentasCajero(page, f, f));
     detalle.push('ayer y hoy');
 
-    // Histórico de días y horas: un bloque de ~3 meses por ciclo, hacia atrás
-    const generalHasta = (await leerEstado('general_hasta')) || ayer;
-    if (generalHasta > limite) {
-      const fin = sumarDias(generalHasta, -1);
-      const ini = [sumarDias(fin, -(BLOQUE_DIAS - 1)), limite].sort()[1];
-      await guardarVentasDia(await monitor.extraerVentasGenerales(page, ini, fin));
-      await guardarHoras(await monitor.extraerVentasPorHoraDia(page, ini, fin));
-      await guardarEstado('general_hasta', ini);
-      detalle.push(`días ${ini} a ${fin}`);
+    // Histórico de días: un bloque de ~3 meses por ciclo, hacia atrás
+    const bloqueDias = bloqueAnterior((await leerEstado('general_hasta')) || ayer, limite, BLOQUE_DIAS);
+    if (bloqueDias) {
+      await guardarVentasDia(await monitor.extraerVentasGenerales(page, bloqueDias.ini, bloqueDias.fin));
+      await guardarEstado('general_hasta', bloqueDias.ini);
+      detalle.push(`días ${bloqueDias.ini} a ${bloqueDias.fin}`);
+    }
+    // Horas por separado: la tabla de horas llegó después y los meses viejos quedaron sin horas
+    const bloqueHoras = bloqueAnterior((await leerEstado('horas_hasta')) || ayer, limite, BLOQUE_DIAS);
+    if (bloqueHoras) {
+      await guardarHoras(await monitor.extraerVentasPorHoraDia(page, bloqueHoras.ini, bloqueHoras.fin));
+      await guardarEstado('horas_hasta', bloqueHoras.ini);
+      detalle.push(`horas ${bloqueHoras.ini} a ${bloqueHoras.fin}`);
     }
 
     // Histórico de cajeros: VectorPOS solo da totales del rango, así que va día por día
@@ -269,7 +281,7 @@ async function datosAnio(anio) {
                 from ventas_cajero_dia where fecha between $1 and $2 group by 1, 2 order by 1, 3 desc`, [ini, fin]),
     db().query(`select to_char(fecha, 'YYYY-MM') mes, hora, sum(total) total from ventas_hora_dia where fecha between $1 and $2 group by 1, 2 order by 1, 2`, [ini, fin]),
     db().query(`select (select min(fecha) from ventas_dia) dias_desde, (select max(fecha) from ventas_dia) dias_hasta,
-                       (select min(fecha) from ventas_cajero_dia) cajeros_desde`),
+                       (select min(fecha) from ventas_cajero_dia) cajeros_desde, (select min(fecha) from ventas_hora_dia) horas_desde`),
   ]);
   const r = rango.rows[0] || {};
   const desdeAnio = r.dias_desde ? Number(String(r.dias_desde).slice(0, 4)) : anio;
@@ -277,7 +289,7 @@ async function datosAnio(anio) {
   const datos = {
     anio,
     anios: Array.from({ length: Math.max(1, hastaAnio - desdeAnio + 1) }, (_, i) => hastaAnio - i),
-    diasDesde: r.dias_desde, diasHasta: r.dias_hasta, cajerosDesde: r.cajeros_desde,
+    diasDesde: r.dias_desde, diasHasta: r.dias_hasta, cajerosDesde: r.cajeros_desde, horasDesde: r.horas_desde,
     dias: dias.rows.map(d => [d.fecha, d.total, d.tickets, d.efectivo, d.bancolombia, d.nequi]),
     cajeros: cajeros.rows.map(c => [c.mes, c.cajero, Number(c.total), Number(c.tickets), Number(c.dias)]),
     horas: horas.rows.map(h => [h.mes, h.hora, Number(h.total)]),
@@ -286,4 +298,6 @@ async function datosAnio(anio) {
   return datos;
 }
 
-module.exports = { datosAnio, iniciar, sincronizar, resumenEstado, prepararTablas, activo, perfilNegocio };
+async function cerrar() { if (pool) { await pool.end().catch(() => {}); pool = null; } }
+
+module.exports = { bloqueAnterior, cerrar, datosAnio, iniciar, sincronizar, resumenEstado, prepararTablas, activo, perfilNegocio };

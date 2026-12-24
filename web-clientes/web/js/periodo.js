@@ -171,10 +171,13 @@ export function montarPeriodo(h, alCambiar) {
     for (const [mes, cajero, t, tk] of datos.cajeros) if (claves.has(mes)) { const c = cajMap.get(cajero) || { total: 0, tickets: 0 }; c.total += t; c.tickets += tk; cajMap.set(cajero, c); }
     const cajeros = [...cajMap].map(([nombre, c]) => ({ nombre, valor: c.total, detalle: `${c.tickets} ventas · ticket ${pesos(c.tickets ? c.total / c.tickets : 0)}` })).sort((a, b) => b.valor - a.valor);
     const pagos = [['Efectivo', 'ef'], ['Bancolombia', 'bc'], ['Nequi', 'nq']].map(([n, k]) => ({ nombre: n, valor: dias.reduce((a, d) => a + d[k], 0) })).filter((p) => p.valor > 0).sort((a, b) => b.valor - a.valor);
+    // Las horas pueden empezar después que los días: el promedio se saca solo con los días que tienen horas
+    const diasConHoras = conVentas.filter((d) => !datos.horasDesde || d.fecha >= datos.horasDesde).length;
     const horaMap = new Map();
     for (const [mes, hora, t] of datos.horas) if (claves.has(mes)) horaMap.set(hora, (horaMap.get(hora) || 0) + t);
-    const horas = [...horaMap].filter(([, t]) => t > 0).sort((a, b) => a[0] - b[0]).map(([hora, t]) => ({ hora, promedio: Math.round(t / Math.max(1, conVentas.length)) }));
+    const horas = [...horaMap].filter(([, t]) => t > 0).sort((a, b) => a[0] - b[0]).map(([hora, t]) => ({ hora, promedio: Math.round(t / Math.max(1, diasConHoras)) }));
     const primerDia = `${anio}-${mm(meses[0])}-01`;
+    const notaHoras = datos.horasDesde && datos.horasDesde > primerDia ? ` Las horas tienen datos desde el ${datos.horasDesde} (se siguen completando hacia atrás).` : '';
     const notaCajeros = datos.cajerosDesde && datos.cajerosDesde > primerDia ? `Los cajeros tienen datos desde el ${datos.cajerosDesde} (se siguen completando hacia atrás).` : '';
 
     const figs = [];
@@ -182,7 +185,7 @@ export function montarPeriodo(h, alCambiar) {
     if (dias.length && dias.length <= 92) figs.push([`Ventas por día · ${nombre}`, (W) => ventasPeriodo(dias, W), mejorDia ? `Mejor día: ${pesos(mejorDia.total)} (${mejorDia.fecha}).` : '']);
     if (cajeros.length) figs.push([`Cajeros · ${nombre}`, (W) => barrasHorizontales(cajeros, { etiqueta: `Ventas por cajero, ${nombre}` }, W), notaCajeros]);
     if (pagos.length) figs.push([`Medios de pago · ${nombre}`, (W) => barrasHorizontales(pagos, { etiqueta: `Medios de pago, ${nombre}` }, W), '']);
-    if (horas.length) figs.push([`Horas pico · ${nombre}`, (W) => horasPico({ horas }, W), 'Venta promedio por día en cada hora.']);
+    if (horas.length) figs.push([`Horas pico · ${nombre}`, (W) => horasPico({ horas }, W), 'Venta promedio por día en cada hora.' + notaHoras]);
     if (!dias.length) figs.push(['Sin ventas', null, 'No hay ventas guardadas en ese período.']);
 
     graficas.replaceChildren(...figs.map(([titulo, dibujo, nota]) => {
