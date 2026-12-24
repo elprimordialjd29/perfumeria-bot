@@ -2,8 +2,8 @@
 // Las cuentas (qué comprar, qué promocionar) las hace la página con js/recomendaciones.js.
 const DIAS_VENTANA = 60;
 const GUARDAR_MS = 10 * 60 * 1000;
-// Un gasto con estas palabras es mercancía: su costo ya está en «costo de lo vendido»
-const ES_MERCANCIA = /mercanc[ií]a|esencias?\b|envases?\b|originales?\b/i;
+// Solo la compra de mercancía se aparta: su costo ya está en «costo de lo vendido». Bolsas, aseo, etc. sí son gasto
+const ES_MERCANCIA = /mercanc[ií]a/i;
 
 const porNombre = (lista) => {
   const m = new Map();

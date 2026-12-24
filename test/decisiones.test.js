@@ -75,3 +75,10 @@ test('armarDecisiones: ventas y costo del mes salen del mismo informe (misma fot
   });
   assert.equal(d.mes.ventas, 45000);
 });
+
+test('gastos: las bolsas («Envases y empaques») son gasto; solo se aparta la compra de mercancía', () => {
+  const d = armarDecisiones({ inventario: INV, ventas60: [], ventas30: [], ventasMes: [], totalMes: 0,
+    gastos: [{ concepto: 'Envases y empaques', valor: 150000 }, { concepto: 'NOMINA', valor: 60000 }, { concepto: 'COMPRA DE MERCANCÍA', valor: 900000 }] });
+  assert.equal(d.mes.gastos, 210000);
+  assert.deepEqual(d.gastosExcluidos, [{ concepto: 'COMPRA DE MERCANCÍA', valor: 900000 }]);
+});
