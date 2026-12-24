@@ -180,7 +180,8 @@
   .chip-mes { padding: .45rem .7rem; font-size: .85rem; }
   .periodo-rango select { min-width: 7.5rem; }
   .boton-excel { margin-left: 0; width: 100%; }
-  .segmento { padding: .6rem .7rem; font-size: .88rem; }
+  .segmento { padding: .55rem .32rem; font-size: .8rem; flex: 1 1 auto; }
+  .segmentos { gap: .1rem; }
   .rep-cabecera h1 { font-size: 1.6rem; }
   .dialogo-informe, .dialogo-chu { width: 100vw; max-height: 92dvh; }
   .dialogo-chu { height: 88dvh; }
@@ -190,3 +191,56 @@
 @media (prefers-reduced-motion: reduce) {
   .panel-seccion, .punto.girando, .mic.grabando, .esqueleto, .esqueleto-kpi { animation: none; }
 }
+
+/* Pestaña «Decisiones» */
+.decisiones {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.decision {
+  background: var(--superficie);
+  border-radius: var(--radio);
+  padding: 1rem 1.1rem;
+}
+.decision summary {
+  cursor: pointer;
+  font-size: 1.15rem;
+  font-weight: 600;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.decision-lista {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+.decision-lista li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--linea);
+}
+.decision-lista li > div {
+  min-width: 0;
+}
+.decision-lista strong,
+.decision-lista small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.decision-lista small {
+  color: var(--suave);
+}
+.decision-dato {
+  color: var(--acento);
+  font-weight: 600;
+  text-align: right;
+  flex: 0 0 auto;
+  max-width: 45%;
+}
+@media (max-width: 370px) { .segmento { padding: .55rem .2rem; } }

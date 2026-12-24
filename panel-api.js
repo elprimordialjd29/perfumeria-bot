@@ -158,6 +158,9 @@ function sacarInforme(agente, op) {
 function montar(app, { agente, estadisticas, graficas, notificar = async () => {} }) {
   app.use('/api/panel', cors);
 
+  // Pestaña «Decisiones»: qué comprar, qué promocionar y cómo va la ganancia (solo administrador)
+  require('./decisiones').registrarRutaDecisiones(app, { soloAdmin, estadisticas });
+
   // Conteos de inventario a ciegas (trabajadores) y su revisión (dueño)
   const monitor = () => require('./monitor-pos');
   require('./conteos-api').registrarRutasConteo(app, {

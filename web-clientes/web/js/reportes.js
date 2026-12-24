@@ -5,9 +5,12 @@ import { pedirBot, informeBonito, haceCuanto } from './chu-api.js';
 import { ventasPorDia, acumulado, barrasHorizontales, horasPico, diasSemana, pesos } from './graficas.js';
 import { montarChu } from './chu.js';
 import { montarPeriodo } from './periodo.js';
+import { montarDecisiones } from './decisiones.js';
+import { ticketPromedio, pagosClaros, mismoCorteAnioPasado } from './recomendaciones.js';
 
 const SECCIONES = [
   ['resumen', 'Resumen'],
+  ['decisiones', 'Decisiones'],
   ['ventas', 'Ventas'],
   ['inventario', 'Inventario'],
   ['caja', 'Gastos y caja'],
@@ -26,9 +29,6 @@ const INFORMES = {
     ['10', 'Medios de pago hoy', 'Efectivo, Bancolombia, Nequi'],
   ],
   inventario: [
-    ['21', 'Qué comprar', 'Restock con cantidades y costo'],
-    ['25', 'Faltantes', 'Lo que está agotado o por agotarse'],
-    ['26', 'Balance crítico', 'Productos en nivel crítico'],
     ['15', 'Ventas vs inventario', 'Cuánto dura cada producto'],
     ['16', 'Inventario completo', 'Todo el stock con su valor'],
     ['17', 'Esencias', 'Todas las esencias'],
@@ -96,6 +96,7 @@ export async function vistaReportes(h, avisar) {
     }
     dibujarGraficas();
     periodo?.dibujar();
+    if (clave === 'decisiones') decisiones.cargar();
   }
 
   const tarjetasInformes = (lista) => h('div', { class: 'tarjetas-informe' }, lista.map(([op, nombre, desc]) =>
@@ -124,6 +125,8 @@ export async function vistaReportes(h, avisar) {
   paneles.ventas.append(graficasVentas, h('h2', { class: 'subtitulo' }, 'Informes de ventas'), tarjetasInformes(INFORMES.ventas));
   paneles.inventario.append(h('p', { class: 'nota' }, 'El inventario se lee completo de VectorPOS y queda listo 10 minutos para todos los informes de esta sección.'), tarjetasInformes(INFORMES.inventario));
   paneles.caja.append(tarjetasInformes(INFORMES.caja));
+  const decisiones = montarDecisiones(h);
+  paneles.decisiones.append(decisiones.vista);
 
   // ── Cifras y gráficas ──
   function pintar(m) {
@@ -134,6 +137,7 @@ export async function vistaReportes(h, avisar) {
     const tile = (titulo, valor, detalle, extra, clase = '') => h('div', { class: `kpi ${clase}` },
       h('span', { class: 'kpi-titulo' }, titulo), h('strong', { class: 'kpi-valor' }, valor),
       detalle ? h('span', { class: 'kpi-detalle' }, detalle) : null, extra);
+    const tileAnio = tile('Mismo mes, año pasado', '…', 'Buscando');
     const varTxt = `${m.variacionMismaFecha >= 0 ? '▲ +' : '▼ '}${m.variacionMismaFecha}%`;
     kpis.replaceChildren(
       tile(`Mes de ${m.nombreMesActual}`, pesos(m.totalMes), `${m.pctMeta}% de la meta de ${pesos(m.metaMensual)} · a hoy debería ir en ${Math.round(ritmo)}%`,
@@ -141,14 +145,18 @@ export async function vistaReportes(h, avisar) {
           h('span', { style: `width:${pct}%` }), h('i', { style: `left:${Math.min(100, ritmo)}%`, title: 'Donde debería ir hoy' })),
         h('p', { class: `comparacion ${m.variacionMismaFecha >= 0 ? 'bien' : 'alerta'}` },
           h('strong', {}, varTxt), ` vs ${m.nombreMesAnt} a la misma fecha (${pesos(m.antMismaFecha)}) · ${m.nombreMesAnt} cerró en ${pesos(m.totalMesAnt)}`)], 'principal'),
-      tile('Hoy', pesos(m.totalHoy), m.ticketsHoy ? `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}` : 'Caja abierta · se cuenta en vivo'),
+      m.hoy !== new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })
+        ? tile('Hoy', '—', 'Esperando los datos de hoy')
+        : tile('Hoy', pesos(m.totalHoy), m.ticketsHoy ? `${m.ticketsHoy} ${m.ticketsHoy === 1 ? 'venta' : 'ventas'}` : 'Caja abierta · se cuenta en vivo'),
       tile('Meta de hoy', pesos(necesario), `${m.diasMes - m.diaActual + 1} días quedan, contando hoy · se recalcula sola tras cada cierre`),
       tile('Si seguimos a este ritmo', pesos(m.proyeccion),
         `Así cerraría ${m.nombreMesActual}: promedio de ${pesos(m.proyeccion / m.diasMes)} por día × ${m.diasMes} días. `
           + (m.proyeccion >= m.metaMensual ? '✓ Alcanza la meta' : `Quedarían faltando ${pesos(m.metaMensual - m.proyeccion)} para la meta`),
         null, m.proyeccion >= m.metaMensual ? 'bien' : 'alerta'),
-      tile('Ticket promedio', pesos(m.ticketPromedio), `${m.ticketsMes} ventas en el mes`),
+      tile('Ticket promedio', pesos(ticketPromedio(m)), `${m.ticketsMes} ventas cerradas en el mes`),
+      tileAnio,
     );
+    compararAnio(m, tileAnio);
 
     ultimo = m;
     for (const fig of [...graficasResumen.children, ...graficasVentas.children]) {
@@ -157,6 +165,20 @@ export async function vistaReportes(h, avisar) {
       fig.querySelector('.grafica-nota').textContent = nota;
     }
     dibujarGraficas();
+  }
+
+  async function compararAnio(m, el) {
+    const valor = el.querySelector('.kpi-valor'), detalle = el.querySelector('.kpi-detalle');
+    try {
+      const anio = Number(m.hoy.slice(0, 4)) - 1;
+      const d = await (await pedirBot(`/api/panel/historial?anio=${anio}`)).json();
+      const antes = mismoCorteAnioPasado(d.dias, m.hoy);
+      if (!antes) { valor.textContent = '—'; detalle.textContent = 'Sin datos de ese mes'; return; }
+      const cambio = Math.round((m.totalMes / antes - 1) * 100);
+      valor.textContent = `${cambio >= 0 ? '▲ +' : '▼ '}${cambio}%`;
+      detalle.textContent = `Llevas ${pesos(m.totalMes)}; a esta fecha ibas en ${pesos(antes)}`;
+      el.classList.add(cambio >= 0 ? 'bien' : 'alerta');
+    } catch { valor.textContent = '—'; detalle.textContent = 'No se pudo comparar ahora'; }
   }
 
   // Las gráficas se dibujan al ancho real de la pantalla (letra legible en celular y computador)
@@ -168,7 +190,7 @@ export async function vistaReportes(h, avisar) {
       ventas: (W) => ventasPorDia(m, W),
       comparativo: (W) => acumulado(m, W),
       cajeros: (W) => barrasHorizontales((m.cajeros || []).map((c) => ({ nombre: c.cajero, valor: c.total, detalle: `${c.tickets} ventas · ticket ${pesos(c.tickets ? c.total / c.tickets : 0)}` })), { etiqueta: 'Ventas por cajero del mes' }, W),
-      pagos: (W) => barrasHorizontales([...(m.pagos || [])].sort((a, b) => b.valor - a.valor), { etiqueta: 'Medios de pago del mes' }, W),
+      pagos: (W) => barrasHorizontales(pagosClaros(m).sort((a, b) => b.valor - a.valor), { etiqueta: 'Medios de pago del mes' }, W),
       horas: (W) => horasPico(m, W),
       semana: (W) => diasSemana(m, W),
     };
