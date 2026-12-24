@@ -108,4 +108,14 @@ function calcularMetricas({ hoy, serie, cajeros, horas, metaMensual, generado, d
   };
 }
 
-module.exports = { calcularMetricas, sumarDias, diasEnMes, MESES };
+/** La «meta de hoy» del panel, para que Chu diga el mismo número en todas partes. */
+async function metaDeHoy(estadisticas, respaldo) {
+  try {
+    const { datos } = await estadisticas.obtenerDatosRapido();
+    const m = estadisticas.calcularMetricas(datos);
+    if (m?.metaHoy == null) return respaldo;
+    return { necesario: m.metaHoy, diasQuedan: m.diasQuedan };
+  } catch { return respaldo; }
+}
+
+module.exports = { calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };

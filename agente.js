@@ -1061,7 +1061,8 @@ async function analizarLibre(query) {
       ctx += `   Promedio diario real: $${promDiario.toLocaleString('es-CO')}\n`;
       ctx += `   Proyección fin de mes a ritmo actual: $${proyeccion.toLocaleString('es-CO')}\n`;
       if (faltaMeta > 0) {
-        ctx += `   Falta para meta: $${faltaMeta.toLocaleString('es-CO')} (necesario $${Math.round(faltaMeta/diasRestantes).toLocaleString('es-CO')}/día)\n`;
+        const { necesario } = await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: Math.round(faltaMeta / diasRestantes) });
+        ctx += `   Falta para meta: $${faltaMeta.toLocaleString('es-CO')} (necesario $${necesario.toLocaleString('es-CO')}/día)\n`;
       } else {
         ctx += `   ✅ META CUMPLIDA con $${(totalMes-meta).toLocaleString('es-CO')} de excedente\n`;
       }
@@ -1148,7 +1149,8 @@ async function reporteGeneral() {
     const cajerosMes = datosMes?.cajerosMes || [];
     const faltaMeta  = Math.max(0, meta - totalMes);
     const pctMeta    = ((totalMes / meta) * 100).toFixed(1);
-    const promNecesario = Math.round(faltaMeta / diasRestantes);
+    // Misma «meta de hoy» que el panel: lo que faltaba al cierre de ayer ÷ días que quedan (contando hoy)
+    const { necesario: promNecesario, diasQuedan } = await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: Math.round(faltaMeta / diasRestantes), diasQuedan: diasRestantes });
     const barra  = Math.min(Math.round(Number(pctMeta) / 10), 10);
     const progreso = '🟩'.repeat(barra) + '⬜'.repeat(10 - barra);
 
@@ -1169,7 +1171,7 @@ async function reporteGeneral() {
     if (faltaMeta > 0) {
       msg += `📉 Falta: *$${faltaMeta.toLocaleString('es-CO')}*\n`;
       msg += `📌 Necesario/día: $${promNecesario.toLocaleString('es-CO')} | Meta/día: $${metaDiaria.toLocaleString('es-CO')}\n`;
-      msg += `📆 Días restantes: ${diasRestantes}\n`;
+      msg += `📆 Días restantes: ${diasQuedan}\n`;
     } else { msg += `🏆 *¡META CUMPLIDA!*\n`; }
 
     if (cajerosMes.length > 0) {
@@ -2276,7 +2278,17 @@ async function reporteMediosPago(desde, hasta, titulo) {
     const cajeros = await monitor.extraerVentasCajero(page, desde, hasta);
     await browser.close();
 
-    if (!cajeros.length) return `💳 Sin ventas registradas para ${titulo}.`;
+    if (!cajeros.length) {
+      // Caja abierta: hay ventas de hoy pero aún sin repartir por medio de pago
+      if (desde === hasta && desde === monitor.fechaHoy()) {
+        try {
+          const e = require('./estadisticas');
+          const aviso = require('./medios-pago').sinCierreHoy(e.calcularMetricas((await e.obtenerDatosRapido()).datos).totalHoy);
+          if (aviso) return aviso;
+        } catch { /* sin datos en vivo: sigue el aviso de siempre */ }
+      }
+      return `💳 Sin ventas registradas para ${titulo}.`;
+    }
 
     const totales = cajeros.reduce((acc, c) => {
       acc.efectivo    += c.efectivo    || 0;
@@ -2413,7 +2425,7 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
     const diasEnMes = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
     // Meta del día: lo que faltaba al cierre de ayer ÷ días que quedan (se recalcula tras cada cierre)
     let metaDiaria = Math.round(meta / diasEnMes);
-    try { const e = require('./estadisticas'); const { datos } = await e.obtenerDatosRapido(); const mm = e.calcularMetricas(datos); if (mm.metaHoy) metaDiaria = mm.metaHoy; } catch { /* queda la fija */ }
+    metaDiaria = (await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: metaDiaria })).necesario || metaDiaria;
     const filtro = filtroCajero.toLowerCase().trim();
 
     const esDiaUnico = desde === hasta;

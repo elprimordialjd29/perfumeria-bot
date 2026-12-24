@@ -131,10 +131,11 @@ const ANALISIS = {
       (ticketTop ? `🎯 Mejor ticket promedio: ${ticketTop.cajero} con ${p(ticketTop.total / ticketTop.tickets)} por venta.` : '');
   },
   pagos: m => {
-    const tot = m.pagos.reduce((s, x) => s + x.valor, 0) || 1;
-    const digital = m.pagos.filter(x => x.nombre !== 'Efectivo' && x.nombre !== 'Otros').reduce((s, x) => s + x.valor, 0);
+    const pagos = require('./medios-pago').pagosClaros(m);
+    const tot = pagos.reduce((s, x) => s + x.valor, 0) || 1;
+    const digital = pagos.filter(x => x.nombre !== 'Efectivo' && x.nombre !== 'Otros' && x.nombre !== 'Hoy abierto').reduce((s, x) => s + x.valor, 0);
     return `💳 *Medios de pago — ${m.nombreMesActual}*\n` +
-      m.pagos.map(x => `• ${x.nombre}: ${p(x.valor)} (${Math.round(x.valor / tot * 100)}%)`).join('\n') +
+      pagos.map(x => `• ${x.nombre}: ${p(x.valor)} (${Math.round(x.valor / tot * 100)}%)`).join('\n') +
       `\nTransferencias: ${Math.round(digital / tot * 100)}% del total.`;
   },
   horas: m => {
