@@ -66,3 +66,12 @@ test('GET /api/panel/decisiones: si VectorPOS falla, responde un error claro', a
     assert.match(r.cuerpo.error, /VectorPOS/);
   } finally { srv.close(); }
 });
+
+test('armarDecisiones: ventas y costo del mes salen del mismo informe (misma foto de VectorPOS)', () => {
+  const d = armarDecisiones({
+    inventario: INV, ventas60: [], ventas30: [],
+    ventasMes: [{ nombre: 'CREED SILVER', cantidad: 100, valor: 35000.02 }, { nombre: 'RECARGA 30ML', cantidad: 2, valor: 9999.99 }],
+    gastos: [], totalMes: 1,
+  });
+  assert.equal(d.mes.ventas, 45000);
+});

@@ -585,27 +585,7 @@ async function extraerVentasGenerales(page, fechaInicial, fechaFinal) {
     return rows;
   });
 
-  const datos = [];
-  let cabeceras = [];
-
-  for (const fila of filas) {
-    if (fila[0] === 'Dia' || fila[0] === 'Día') {
-      cabeceras = fila;
-      continue;
-    }
-    if (!fila[0] || !fila[0].match(/^\d{4}-\d{2}-\d{2}$/)) continue;
-
-    datos.push({
-      fecha: fila[0],
-      totalVentas: parsearMonto(fila[1]),
-      tickets: parseInt(fila[7]) || 0,
-      efectivo: parsearMonto(fila[9]),
-      bancolombia: parsearMonto(fila[11]),
-      nequi: parsearMonto(fila[12]),
-    });
-  }
-
-  return datos;
+  return require('./lectura-pos').filasVentasGenerales(filas);
 }
 
 // ──────────────────────────────────────────────
@@ -887,22 +867,7 @@ async function extraerVentasProducto(page, fechaInicial, fechaFinal) {
     return rows;
   });
 
-  const productos = [];
-  for (const fila of filas) {
-    if (!fila[0] || fila[0] === 'Nombre') continue;
-    const cantidad = parseInt(fila[1]?.replace(/\./g,'')) || 0;
-    const valor = parsearMonto(fila[2]);
-    if (cantidad === 0 && valor === 0) continue;
-    productos.push({
-      nombre: fila[0],
-      cantidad,
-      valor,
-      pctCantidad: fila[6] || '0%',
-      pctValor: fila[7] || '0%',
-    });
-  }
-
-  return productos.sort((a, b) => b.valor - a.valor);
+  return require('./lectura-pos').filasVentasProducto(filas);
 }
 
 // ──────────────────────────────────────────────
@@ -1906,6 +1871,9 @@ async function extraerGastos(page, fechaInicial, fechaFinal) {
   // [4] Documento | [5] Medio Pago | [6] Fecha
   const url = `${BASE}/index.php?r=compras%2Fgastos&idSyA=${ID_SYA}&fechaInicial=${fechaInicial}&fechaFinal=${fechaFinal}`;
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  // La tabla llega después de cargar la página: sin esperar, a veces se leía vacía y los gastos salían en $0
+  await page.waitForFunction(() => document.querySelectorAll('table tbody tr td').length > 1, { timeout: 12000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 800));
 
   const filas = await page.evaluate(() => {
     const rows = [];
@@ -1918,24 +1886,7 @@ async function extraerGastos(page, fechaInicial, fechaFinal) {
 
   if (filas[0]) console.log('📋 Columnas gastos:', filas[0].join(' | '));
 
-  const gastos = [];
-  for (const fila of filas) {
-    const concepto = fila[0] || '';
-    // Saltar encabezado y filas de total
-    if (!concepto || concepto === 'NombreProducto' || concepto === 'Total' ||
-        concepto === 'Concepto' || concepto === 'Gasto') continue;
-
-    gastos.push({
-      concepto,
-      valor:     parsearMonto(fila[1] || ''),
-      detalle:   fila[2] || '',
-      proveedor: fila[3] || '',
-      documento: fila[4] || '',
-      medioPago: fila[5] || '',
-      fecha:     fila[6] || '',
-    });
-  }
-
+  const gastos = require('./lectura-pos').filasGastos(filas);
   console.log(`💸 ${gastos.length} gastos. Ejemplo:`, JSON.stringify(gastos[0]));
   return gastos;
 }

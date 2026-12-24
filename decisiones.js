@@ -31,10 +31,14 @@ function armarDecisiones({ inventario, ventas60, ventas30, ventasMes, gastos, to
   for (const p of productos) costoVendido += (vMes.get(p.nombre) || 0) * p.costoUnidad;
   const gastosExcluidos = [], gastosMes = [];
   for (const g of gastos || []) (ES_MERCANCIA.test(g.concepto || '') ? gastosExcluidos : gastosMes).push({ concepto: g.concepto, valor: Number(g.valor) || 0 });
+  // Ventas y costo del mes de la misma lectura de VectorPOS: si salen de lecturas distintas,
+  // la venta en vivo de hoy cambia entre una y otra y la ganancia no cuadra
+  const conValor = (ventasMes || []).some(v => v.valor != null);
+  const ventasDelMes = conValor ? Math.round((ventasMes || []).reduce((s, v) => s + (Number(v.valor) || 0), 0)) : (Number(totalMes) || 0);
   const sinUnir = [...new Set([...v60.keys(), ...vMes.keys()])].filter(n => !enInventario.has(n));
   return {
     diasVentana: DIAS_VENTANA,
-    mes: { ventas: Number(totalMes) || 0, costoVendido: Math.round(costoVendido), gastos: gastosMes.reduce((s, g) => s + g.valor, 0) },
+    mes: { ventas: ventasDelMes, costoVendido: Math.round(costoVendido), gastos: gastosMes.reduce((s, g) => s + g.valor, 0) },
     productos,
     gastosExcluidos,
     sinUnir,
