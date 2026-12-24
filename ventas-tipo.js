@@ -4,11 +4,11 @@
 
 const TIPOS = [
   [/^(ESENCIAS|ADICIONAL)/, 'Esencias', 'gr', '💧'],
-  [/^ENVASE/, 'Envases', 'uds', '🧴'],
-  [/^(ORIGINALES|SPLASH|PERFUMES EN AEROSOL|AEROSOL)/, 'Originales', 'uds', '✨'],
-  [/^REPLICA/, 'Réplicas 1.1', 'uds', '🔁'],
-  [/^CREMA/, 'Cremas corporales', 'uds', '🧼'],
-  [/^INSUMOS/, 'Insumos', 'gr', '🧪'],
+  [/^ENVASE/, 'Envases', 'uds', '🫙'],
+  [/^(ORIGINALES|SPLASH|PERFUMES EN AEROSOL|AEROSOL)/, 'Originales', 'uds', '💎'],
+  [/^REPLICA/, 'Réplicas 1.1', 'uds', '✨'],
+  [/^CREMA/, 'Cremas corporales', 'uds', '🧴'],
+  [/^INSUMOS/, 'Insumos', 'gr', '⚗️'],
 ];
 const RECARGAS = { tipo: 'Recargas y preparaciones', unidad: 'uds', icono: '🔄' };
 const OTROS = { tipo: 'Otros', unidad: 'uds', icono: '📦' };
@@ -43,22 +43,29 @@ function agruparPorTipo(productos, inventario = []) {
     grupos.set(tipo, g);
   }
   const lista = [...grupos.values()];
-  for (const g of lista) { g.valor = Math.round(g.valor * 100) / 100; g.productos.sort((a, b) => b.cantidad - a.cantidad || b.valor - a.valor); }
+  for (const g of lista) { g.valor = Math.round(g.valor * 100) / 100; g.productos.sort((a, b) => b.valor - a.valor || b.cantidad - a.cantidad); }
   return lista.sort((a, b) => b.valor - a.valor);
 }
 
 const unidad = (u, n) => (u === 'uds' && n === 1 ? 'ud' : u);
-const PUESTO = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+const MEDALLA = ['🥇', '🥈', '🥉'];
+const LINEA = '━━━━━━━━━━━━━━━━━━';
+const pct = (v, total) => (total > 0 ? v / total * 100 : 0);
+const pctTxt = (p) => (p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`);
+const barra = (p) => { const n = Math.max(0, Math.min(10, Math.round(p / 10))); return '▰'.repeat(n) + '▱'.repeat(10 - n); };
 
-/** Texto para Telegram y la página: cada tipo con su subtotal y sus artículos, del más vendido al menos. */
+/** Texto para Telegram y la página: resumen por categoría, el detalle de cada una y el total. */
 function textoPorTipo(grupos) {
-  let t = '';
+  const total = grupos.reduce((s, g) => s + g.valor, 0);
+  let t = '\n*POR CATEGORÍA*\n';
+  for (const g of grupos) t += `${barra(pct(g.valor, total))} ${pctTxt(pct(g.valor, total))} · ${g.icono} ${g.tipo} · ${pesos(g.valor)}\n`;
   for (const g of grupos) {
-    t += `\n${g.icono} *${g.tipo.toUpperCase()} — ${pesos(g.valor)}* (${cant(g.cantidad)} ${unidad(g.unidad, g.cantidad)})\n`;
-    g.productos.forEach((p, i) => { t += `${PUESTO[i] || `${i + 1}.`} *${p.nombre}*: ${cant(p.cantidad)} ${unidad(g.unidad, p.cantidad)} · ${pesos(p.valor)}\n`; });
+    const n = g.productos.length;
+    t += `\n${LINEA}\n${g.icono} *${g.tipo.toUpperCase()}* · ${pesos(g.valor)} · ${pctTxt(pct(g.valor, total))}\n`;
+    t += `_${cant(g.cantidad)} ${unidad(g.unidad, g.cantidad)} · ${n} ${n === 1 ? 'producto' : 'productos'}_\n`;
+    g.productos.forEach((p, i) => { t += `${MEDALLA[i] || `${i + 1}.`} *${p.nombre}* — ${cant(p.cantidad)} ${unidad(g.unidad, p.cantidad)} · ${pesos(p.valor)}\n`; });
   }
-  const suma = grupos.reduce((s, g) => s + g.valor, 0);
-  return t + `\n💰 *TOTAL: ${pesos(suma)}*\n`;
+  return t + `\n${LINEA}\n💰 *TOTAL: ${pesos(total)}*\n`;
 }
 
 module.exports = { agruparPorTipo, textoPorTipo, tipoDe };

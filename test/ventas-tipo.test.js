@@ -47,16 +47,23 @@ test('un artículo que no está en el inventario ni es recarga/preparación va a
   assert.deepEqual(g.map(x => [x.tipo, x.valor]), [['Otros', 4000]]);
 });
 
-test('texto: como el reporte de siempre (medallas, nombre y cantidad), separado por tipo, con subtotales y total', () => {
+test('texto pro: resumen con barras por categoría, cada categoría con su %, artículos con cantidad y valor, y total', () => {
   const t = textoPorTipo(agruparPorTipo(VENTAS, INV));
-  assert.match(t, /🧴 \*ENVASES — \$276\.150\* \(24 uds\)\n🥇 \*ENVASE SINGLER COLOR 30ML\*: 21 uds · \$217\.400\n🥈 \*TAPA PLANA 50 ML\*: 3 uds · \$58\.750\n/);
-  assert.match(t, /💧 \*ESENCIAS — \$29\.750\* \(85 gr\)\n🥇 \*ILMIN FEMME\*: 40 gr · \$14\.000\n🥈 \*YUM BOUJEE MARSHMELLOW\*: 30 gr · \$10\.500\n🥉 \*CLUB DE NUIT\*: 15 gr · \$5\.250\n/);
-  assert.match(t, /✨ \*ORIGINALES — \$138\.333\* \(1 ud\)\n🥇 \*MANDARIN SKY ORIGINAL\*: 1 ud · \$138\.333\n/);
-  assert.match(t, /💰 \*TOTAL: \$474\.343\*/);
-  // Dentro de cada tipo, del que más se vendió al que menos (como antes)
-  const muchos = Array.from({ length: 12 }, (_, i) => ({ nombre: `E${i}`, cantidad: 100 - i, valor: 1 }));
+  // Resumen: barra de 10, %, ícono, categoría y valor (276.150 / 474.343 = 58%)
+  assert.match(t, /\*POR CATEGORÍA\*\n▰▰▰▰▰▰▱▱▱▱ 58% · 🫙 Envases · \$276\.150\n▰▰▰▱▱▱▱▱▱▱ 29% · 💎 Originales · \$138\.333\n/);
+  assert.match(t, /▱▱▱▱▱▱▱▱▱▱ <1% · ⚗️ Insumos · \$350\n/);
+  // Detalle de una categoría
+  assert.match(t, /━+\n🫙 \*ENVASES\* · \$276\.150 · 58%\n_24 uds · 2 productos_\n🥇 \*ENVASE SINGLER COLOR 30ML\* — 21 uds · \$217\.400\n🥈 \*TAPA PLANA 50 ML\* — 3 uds · \$58\.750\n/);
+  assert.match(t, /💎 \*ORIGINALES\* · \$138\.333 · 29%\n_1 ud · 1 producto_\n🥇 \*MANDARIN SKY ORIGINAL\* — 1 ud · \$138\.333\n/);
+  assert.match(t, /💧 \*ESENCIAS\* · \$29\.750 · 6%\n_85 gr · 3 productos_\n🥇 \*ILMIN FEMME\* — 40 gr · \$14\.000\n🥈 \*YUM BOUJEE MARSHMELLOW\* — 30 gr · \$10\.500\n🥉 \*CLUB DE NUIT\* — 15 gr · \$5\.250\n/);
+  assert.match(t, /━+\n💰 \*TOTAL: \$474\.343\*\n$/);
+  // Del 4 en adelante, número simple
+  const muchos = Array.from({ length: 5 }, (_, i) => ({ nombre: `E${i}`, cantidad: 100 - i, valor: 1 }));
+  // Dentro de cada categoría, del que más dinero dejó al que menos (como las categorías)
+  const orden = agruparPorTipo([{ nombre: 'TAPA PLANA 10 ML', cantidad: 4, valor: 13550 }, { nombre: 'TAPA PLANA 50 ML', cantidad: 3, valor: 58750 }], [{ nombre: 'TAPA PLANA 10 ML', categoria: 'ENVASE' }, { nombre: 'TAPA PLANA 50 ML', categoria: 'ENVASE' }]);
+  assert.deepEqual(orden[0].productos.map(p => p.nombre), ['TAPA PLANA 50 ML', 'TAPA PLANA 10 ML']);
   const t2 = textoPorTipo(agruparPorTipo(muchos, muchos.map(m => ({ nombre: m.nombre, categoria: 'ESENCIAS' }))));
-  assert.match(t2, /🔟 \*E9\*: 91 gr · \$1\n11\. \*E10\*: 90 gr · \$1\n12\. \*E11\*: 89 gr · \$1/);
+  assert.match(t2, /🥉 \*E2\* — 98 gr · \$1\n4\. \*E3\* — 97 gr · \$1\n5\. \*E4\* — 96 gr · \$1\n/);
 });
 
 test('«adicional gramo» son gramos de esencia; splash y aerosol son originales', () => {

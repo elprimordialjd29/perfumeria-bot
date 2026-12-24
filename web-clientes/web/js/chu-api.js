@@ -1,4 +1,5 @@
 // Conexión con Chu (bot en Railway) y forma de mostrar sus respuestas.
+import { leerPorCategoria, vistaPorCategoria } from './ventas-categoria.js';
 import { token } from './api.js';
 import { urlBot } from './config.js';
 
@@ -49,6 +50,12 @@ function enLinea(h, el, linea) {
  * barras de progreso y separadores. Todo como texto.
  */
 export function informeBonito(h, texto) {
+  // Ventas por categoría: vista propia con barras y tarjetas (mismo informe, mismas cifras)
+  const porCategoria = leerPorCategoria(texto);
+  if (porCategoria) {
+    return h('div', { class: 'informe-texto' }, informeBonito(h, porCategoria.antes),
+      vistaPorCategoria(h, porCategoria), informeBonito(h, porCategoria.despues));
+  }
   const bloque = h('div', { class: 'informe-texto' });
   let lista = null;
   const cerrarLista = () => { lista = null; };
@@ -75,7 +82,8 @@ export function informeBonito(h, texto) {
     }
     // Fila «etiqueta: valor»
     // Si toda la línea viene en cursiva/negrita (_…_ o *…*), se quita esa envoltura antes de partirla
-    const fila = linea.replace(/^(\s*)([*_])([^*_]+)\2\s*$/, '$1$3').match(/^(\s*)([^:]{1,48}?):\s+(.+)$/);
+    // (también con un emoji delante: «💰 *Total: $565.000*»)
+    const fila = linea.replace(/^(\s*)((?:\p{Extended_Pictographic}\uFE0F?\s*)?)([*_])([^*_]+)\3\s*$/u, '$1$2$4').match(/^(\s*)([^:]{1,48}?):\s+(.+)$/);
     if (fila && !/https?$/i.test(fila[2])) {
       if (!lista) { lista = h('dl', { class: 'filas' }); bloque.append(lista); }
       lista.append(h('div', { class: fila[1].length ? 'fila sub' : 'fila' },

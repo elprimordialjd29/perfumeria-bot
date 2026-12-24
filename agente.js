@@ -1414,7 +1414,7 @@ async function reporteRango(desde, hasta, titulo) {
         const mapaCateg = await monitor.obtenerCategoriaProductos().catch(() => ({}));
         const inv = Object.entries(mapaCateg).map(([nombre, categoria]) => ({ nombre, categoria }));
         const { agruparPorTipo, textoPorTipo } = require('./ventas-tipo');
-        msg += `\n📦 *Productos vendidos (${prodRaw.length}):*\n` + textoPorTipo(agruparPorTipo(prodRaw, inv));
+        msg += `\n🧾 *${prodRaw.length} ${prodRaw.length === 1 ? 'producto vendido' : 'productos vendidos'}*\n` + textoPorTipo(agruparPorTipo(prodRaw, inv));
       }
     }
 

@@ -244,3 +244,38 @@
   max-width: 45%;
 }
 @media (max-width: 370px) { .segmento { padding: .55rem .2rem; } }
+
+/* ── Ventas por categoría (informe «Ventas de hoy») ── */
+.vc { display: grid; gap: .6rem; margin: .4rem 0; font-variant-numeric: tabular-nums; }
+.vc-resumen { background: #262628; border-radius: 12px; padding: .8rem .9rem .9rem; display: grid; gap: .6rem; }
+.vc-encabezado { margin: 0; font-family: var(--texto); font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--acento); }
+.vc-fila { display: grid; grid-template-columns: 1fr auto; row-gap: .3rem; align-items: baseline; }
+.vc-nombre { font-weight: 500; }
+.vc-cifra { display: inline-flex; gap: .45rem; align-items: baseline; }
+.vc-cifra small { color: var(--suave); font-size: .8rem; min-width: 2.6em; text-align: right; }
+.vc-barra { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: #38383A; overflow: hidden; }
+.vc-barra i { display: block; height: 100%; border-radius: 3px; background: #BF9724; }
+.vc-grupo { background: #262628; border-radius: 12px; overflow: hidden; }
+.vc-grupo summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto 1fr auto auto; gap: .7rem; align-items: center; padding: .75rem .9rem; }
+.vc-grupo summary::-webkit-details-marker { display: none; }
+.vc-grupo summary::after { content: ''; width: .5rem; height: .5rem; border-right: 2px solid var(--suave); border-bottom: 2px solid var(--suave); transform: rotate(-45deg); transition: transform .15s; }
+.vc-grupo[open] summary::after { transform: rotate(45deg); }
+.vc-grupo summary:focus-visible { outline: 2px solid var(--acento); outline-offset: -2px; border-radius: 12px; }
+.vc-icono { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border-radius: 10px; background: var(--acento-suave); font-size: 1.15rem; }
+.vc-titulo { display: grid; font-weight: 600; min-width: 0; }
+.vc-titulo small, .vc-monto small { font-weight: 400; color: var(--suave); font-size: .8rem; }
+.vc-monto { display: grid; text-align: right; font-weight: 600; color: var(--acento); }
+.vc-items { list-style: none; margin: 0; padding: 0 .9rem .6rem; display: grid; }
+.vc-items li { display: grid; grid-template-columns: 1.7rem 1fr auto; column-gap: .6rem; row-gap: .3rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--linea); }
+.vc-puesto { width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border-radius: 50%; font-size: .78rem; font-weight: 700; color: var(--suave); background: #38383A; }
+.vc-puesto.p1 { background: #FFDE59; color: #000; }
+.vc-puesto.p2 { background: #C7C7CC; color: #000; }
+.vc-puesto.p3 { background: #C08A52; color: #000; }
+.vc-art { display: grid; min-width: 0; overflow-wrap: anywhere; font-size: .92rem; }
+.vc-art small { color: var(--suave); font-size: .8rem; }
+.vc-v { font-weight: 600; }
+.vc-mini { grid-column: 2 / -1; height: 3px; border-radius: 2px; background: #38383A; overflow: hidden; }
+.vc-mini i { display: block; height: 100%; background: #BF9724; opacity: .75; }
+.vc-total { display: flex; justify-content: space-between; align-items: baseline; padding: .85rem .9rem; border-radius: 12px; border: 1px solid #BF9724; background: var(--acento-suave); }
+.vc-total span { font-weight: 600; }
+.vc-total strong { font-family: var(--display); font-size: 1.5rem; color: var(--acento); }
