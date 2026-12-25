@@ -2,7 +2,6 @@
 // Lee todo VectorPOS (la primera vez tarda ~2 minutos); la página vuelve a preguntar mientras tanto.
 import { pedirBot } from './chu-api.js';
 import { cuadreMeses, cuadreTipos, cuadreTop } from './graficas.js';
-import { descargar } from './excel.js';
 
 const pesos = (n) => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n || 0)).toLocaleString('es-CO');
 const num = (n) => (Math.round((n || 0) * 10) / 10).toLocaleString('es-CO');
@@ -12,11 +11,9 @@ const ancho = (el) => Math.max(320, Math.min(720, (el?.clientWidth || 560) - 32)
 export function seccionInventario(h, avisar) {
   const cuerpo = h('div', { class: 'panel-seccion' });
   const estado = h('p', { class: 'estado-datos' }, h('span', { class: 'punto' }), 'Leyendo VectorPOS…');
-  const botonExcel = h('button', { class: 'primario chico', type: 'button', disabled: true, onclick: bajarExcel }, 'Descargar Excel');
   const vista = h('div', { class: 'cuadre' },
     h('div', { class: 'rep-cabecera' },
-      h('div', {}, h('h2', { class: 'subtitulo-seccion' }, 'Cuadre de inventario'), estado),
-      botonExcel),
+      h('div', {}, h('h2', { class: 'subtitulo-seccion' }, 'Cuadre de inventario'), estado)),
     cuerpo);
   let datos = null, filtro = 'Todos', buscar = '';
 
@@ -28,21 +25,11 @@ export function seccionInventario(h, avisar) {
       if (d.cargando) { if (intento < 15) return cargar(intento + 1); throw new Error('VectorPOS está tardando demasiado. Intenta en unos minutos.'); }
       datos = d;
       estado.replaceChildren(h('span', { class: 'punto verde' }), `${d.periodo} · valores al costo`);
-      botonExcel.disabled = false;
       pintar();
     } catch (e) {
       estado.replaceChildren(h('span', { class: 'punto' }), 'Sin datos');
       cuerpo.replaceChildren(h('p', { class: 'error', role: 'alert' }, e.message), h('button', { class: 'secundario chico', type: 'button', onclick: () => cargar() }, 'Reintentar'));
     }
-  }
-
-  async function bajarExcel() {
-    botonExcel.disabled = true;
-    try {
-      const blob = await (await pedirBot('/api/panel/cuadre.xlsx')).blob();
-      descargar(blob, `cuadre-salma-${datos?.hasta || 'hoy'}.xlsx`);
-      avisar('Excel descargado');
-    } catch (e) { avisar(e.message); } finally { botonExcel.disabled = false; }
   }
 
   const kpi = (titulo, valor, detalle, clase = '') => h('div', { class: `kpi ${clase}` }, h('span', { class: 'kpi-titulo' }, titulo), h('span', { class: 'kpi-valor' }, valor), detalle ? h('span', { class: 'kpi-detalle' }, detalle) : null);
@@ -74,7 +61,7 @@ export function seccionInventario(h, avisar) {
         onclick: (ev) => { filtro = t; for (const b of chips.children) b.setAttribute('aria-pressed', String(b === ev.currentTarget)); contTabla.replaceChildren(tabla()); },
       }, t)));
     const caja = h('input', { type: 'search', placeholder: 'Buscar producto…', 'aria-label': 'Buscar producto', oninput: (ev) => { buscar = ev.target.value.trim().toLowerCase(); contTabla.replaceChildren(tabla()); } });
-    cuerpo.replaceChildren(
+    cuerpo.replaceChildren(...[
       h('div', { class: 'kpis' },
         kpi('Pérdida neta', pesos(k.neto), `${pct(k.pctNeto)} del costo de lo vendido`, 'kpi-destacado'),
         kpi('Falta', pesos(k.falta), 'hoy contra lo que debería haber'),
@@ -92,7 +79,7 @@ export function seccionInventario(h, avisar) {
       datos.corregir.length ? h('div', { class: 'filas' }, datos.corregir.slice(0, 20).map((c) => h('div', { class: 'fila fila-corregir' }, h('strong', {}, c.producto), h('span', {}, `${c.tipo}${c.fecha ? ' · ' + c.fecha : ''}: ${c.detalle}`)))) : null,
       datos.bajas.length ? h('h2', { class: 'subtitulo' }, 'Defectuosos dados de baja') : null,
       datos.bajas.length ? h('div', { class: 'filas' }, datos.bajas.map((b) => h('div', { class: 'fila' }, h('span', {}, `${b.fecha} · ${b.nombre}`), h('span', {}, `${num(b.cantidad)} ${b.unidad} · ${pesos(b.valor)}`)))) : null,
-    );
+    ].filter(Boolean));
   }
 
   cargar();
