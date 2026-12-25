@@ -49,17 +49,34 @@ async function leerDatos({ fresco = false } = {}) {
   return valor;
 }
 
-function cuentaDe(d, mes) {
+function cuentaDe(d, mes, aportes) {
   const base = cm.datosDelMes({ movimientos: d.v.movimientos, porMes: d.v.h.porMes, mes });
-  return cm.armarCuentaMes({ mes, hoy: d.hoy, ventas: d.ventas[mes] || 0, gastos: d.gastos, diasMoises: d.diasMoises[mes] || 0, ...base });
+  return cm.armarCuentaMes({ mes, hoy: d.hoy, ventas: d.ventas[mes] || 0, gastos: d.gastos, diasMoises: d.diasMoises[mes] || 0, ...base, ...(aportes ? { aportes } : {}) });
+}
+
+function armarLista(d, aportes) {
+  const lista = mesesEntre(PRIMER_MES, d.hoy.slice(0, 7)).map(m => cuentaDe(d, m, aportes));
+  for (const c of lista) c.consejos = cm.consejosFinancieros(c, lista.filter(x => x.mes < c.mes));
+  return lista;
+}
+
+/** Las cuentas solo si ya se leyó VectorPOS hace poco (no abre el navegador). Para la IA y la inversión. */
+async function cuentasSiHay() {
+  if (!_datos || Date.now() - _datos.at > 26 * 60 * 60 * 1000) return null; // la auditoría nocturna la refresca
+  return { d: _datos.valor, lista: armarLista(_datos.valor, await require('./inversion').listar()) };
+}
+
+/** Sueldo de Michell que faltó en VectorPOS y pagó el dueño (null si no hay lectura reciente). */
+async function sueldosPagados() {
+  const c = await cuentasSiHay();
+  if (!c) return null;
+  return c.lista.flatMap(x => x.deTuBolsillo || []).filter(b => b.quien === 'Michell' && /^Sueldo/.test(b.concepto)).reduce((t, b) => t + b.valor, 0);
 }
 
 /** Cuentas de todos los meses desde la primera venta hasta hoy. */
 async function cuentas(opciones) {
   const d = await leerDatos(opciones);
-  const lista = mesesEntre(PRIMER_MES, d.hoy.slice(0, 7)).map(m => cuentaDe(d, m));
-  for (const c of lista) c.consejos = cm.consejosFinancieros(c, lista.filter(x => x.mes < c.mes));
-  return { d, lista };
+  return { d, lista: armarLista(d, await require('./inversion').listar()) };
 }
 
 async function pendientes(opciones) {
@@ -74,7 +91,7 @@ async function pendientes(opciones) {
 async function paqueteCuenta(mes) {
   const { d, lista } = await cuentas();
   mes = mes || d.hoy.slice(0, 7);
-  const c = lista.find(x => x.mes === mes) || cuentaDe(d, mes);
+  const c = lista.find(x => x.mes === mes) || cuentaDe(d, mes, await require('./inversion').listar());
   const p = await pendientes();
   const foto = await require('./graficas').dibujarResultado(lista.filter(x => x.mes >= PRIMER_MES_COMPLETO));
   const excel = await require('./cuadre-excel').excelCuentas(lista, p);
@@ -93,7 +110,28 @@ async function textoPendientes() { return cm.textoPendientes(await pendientes())
 /** Aviso automático de pagos fijos (día 16 y último día del mes). */
 async function revisarFijos() {
   const d = await leerDatos({ fresco: true });
-  return cm.alertaFijos(cuentaDe(d, d.hoy.slice(0, 7)), d.hoy);
+  return cm.alertaFijos(cuentaDe(d, d.hoy.slice(0, 7), await require('./inversion').listar()), d.hoy);
 }
 
-module.exports = { leerDatos, cuentas, pendientes, paqueteCuenta, textoPendientes, revisarFijos, mesesEntre };
+/** Resumen corto de las finanzas para la IA (solo si ya hay lectura reciente; no abre VectorPOS). */
+async function contextoParaIA() {
+  const c = await cuentasSiHay();
+  const inv = await require('./inversion').listar().catch(() => []);
+  const f = n => '$' + Math.round(n || 0).toLocaleString('es-CO');
+  const l = ['FINANZAS DEL NEGOCIO (datos reales; úsalos para responder, no inventes cifras):'];
+  if (c) {
+    for (const x of c.lista.filter(m => m.mes >= PRIMER_MES_COMPLETO).slice(-6)) {
+      l.push(`- ${cm.nombreMes(x.mes)}${x.cerrado ? '' : ' (en curso)'}: ventas ${f(x.ventas)}, costo de lo vendido ${f(x.costoVendido)}, margen ${Math.round(x.pctMargen)}%, gastos anotados ${f(x.gastos.total)}, sin anotar ${f(x.totalPendiente)}, de tu bolsillo ${f(x.plataTuya)}, resultado real ${f(x.resultadoReal)}, para no perder ${f(x.equilibrio)}.`);
+    }
+    const b = cm.totalBolsillo(c.lista);
+    l.push(`- Plata del dueño desde que abrió: ${f(b.total)} (gastos ${f(b.gastos)}, mercancía ${f(b.compras)}).`);
+    const actual = c.lista[c.lista.length - 1];
+    if (actual?.consejos?.length) l.push('- Recomendaciones de este mes: ' + actual.consejos.map(x => x.texto).join(' | '));
+  } else {
+    l.push(`- Anotado de tu bolsillo (sin el sueldo de Michell): ${f(inv.reduce((t, a) => t + a.valor, 0))}. Para ver la cuenta completa del mes, el dueño puede pedir «cuenta del mes».`);
+  }
+  l.push('- Chu también puede: anotar plata del dueño («puse 300 mil para envases»), ver la inversión («mi inversión»), auditar VectorPOS («auditoría») y mostrar lo que falta por arreglar («lo que falta»).');
+  return l.join('\n');
+}
+
+module.exports = { contextoParaIA, leerDatos, cuentas, cuentasSiHay, sueldosPagados, pendientes, paqueteCuenta, textoPendientes, revisarFijos, mesesEntre };

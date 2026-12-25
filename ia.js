@@ -154,4 +154,31 @@ async function preguntar({ system, messages, esfuerzo = 'low', maxTokens = 4000,
   return formato ? JSON.parse(texto.replace(/^```(?:json)?\s*|\s*```$/g, '')) : texto;
 }
 
-module.exports = { preguntar, modelosDisponibles, MODELO, RechazoIA, SinIA, usaClaude: !!claude };
+// Modelos de Groq que leen imágenes (gratis)
+const GROQ_VISION = ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct'];
+
+/** Lee una imagen (factura, recibo) y responde según la instrucción. Devuelve texto. */
+async function verImagen({ base64, mime = 'image/jpeg', instruccion }) {
+  if (claude) {
+    try {
+      return await preguntarClaude({ esfuerzo: 'low', maxTokens: 4000, messages: [{ role: 'user', content: [
+        { type: 'image', source: { type: 'base64', media_type: mime, data: base64 } }, { type: 'text', text: instruccion }] }] });
+    } catch (e) {
+      if (!groq) throw e;
+      console.error('⚠️ Claude no leyó la imagen:', e?.message, '— uso Groq');
+    }
+  }
+  if (!groq) throw new SinIA();
+  let ultimo;
+  for (const model of GROQ_VISION) {
+    try {
+      const r = await groq.chat.completions.create({ model, temperature: 0, max_tokens: 2000, messages: [{ role: 'user', content: [
+        { type: 'text', text: instruccion }, { type: 'image_url', image_url: { url: `data:${mime};base64,${base64}` } }] }] });
+      const texto = r.choices?.[0]?.message?.content?.trim();
+      if (texto) return texto;
+    } catch (e) { ultimo = e; console.error(`⚠️ Groq ${model} (imagen):`, e?.message); }
+  }
+  throw ultimo || new Error('Ningún modelo pudo leer la imagen');
+}
+
+module.exports = { verImagen, preguntar, modelosDisponibles, MODELO, RechazoIA, SinIA, usaClaude: !!claude };

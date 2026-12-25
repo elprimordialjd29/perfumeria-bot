@@ -449,6 +449,18 @@ async function procesarMensaje(texto, esAdmin = true) {
 
   const tLow = t.toLowerCase().trim();
 
+  // ── Auditoría: lo que no cuadra en VectorPOS, cada cosa con su solución ──
+  if (require('./auditoria').esPreguntaAuditoria(t)) {
+    if (!esAdmin) return '⛔ Solo el administrador puede ver la auditoría.';
+    return await require('./auditoria-pos').auditarAhora({ completa: /complet|toda/i.test(t) }).catch(e => `❌ No pude revisar VectorPOS: ${e.message}. Intenta en un minuto.`);
+  }
+
+  // ── Tu inversión: plata de tu bolsillo («puse 500 mil para envases»), siempre con confirmación ──
+  if (esAdmin) {
+    const r = await require('./inversion').atender(t, { hoy: require('./monitor-pos').fechaHoy(), sueldosPagados: () => require('./cuenta-pos').sueldosPagados() }).catch(e => `❌ No pude guardar en tu inversión: ${e.message}`);
+    if (r) return r;
+  }
+
   // ── «¿Cómo voy?»: metas del día y del mes, lo que se acaba y lo que más se vende ──
   if (require('./asistente').pideBriefing(t)) return await require('./asistente').respuestaBriefing();
 
@@ -668,6 +680,7 @@ async function procesarMensaje(texto, esAdmin = true) {
   const contextoFechas = `\n\nCONTEXTO ACTUAL: Hoy es ${r.hoy} (${new Date().toLocaleDateString('es-CO',{weekday:'long'})}). Ayer fue ${r.ayer}. Antier fue ${r.antier}. Esta semana va del lunes ${r.lunes} al ${r.hoy}.`;
   const restriccion = esAdmin ? '' : '\n\nNOTA: Este usuario NO es el administrador. NO uses etiquetas de administración: [AGREGAR_USUARIO], [VER_USUARIOS], [QUITAR_USUARIO], [REQUERIMIENTO], [VER_REQS], [EXPORTAR_EXCEL].';
   const conocimiento = await memoria.paraPrompt().catch(() => '');
+  const finanzas = esAdmin ? await require('./cuenta-pos').contextoParaIA().catch(() => '') : '';
 
   // ── IA (Groq gratis, o Claude si hay ANTHROPIC_API_KEY; ver ia.js) ──
   try {
@@ -675,7 +688,7 @@ async function procesarMensaje(texto, esAdmin = true) {
       // La parte fija va primero (con Claude queda en caché)
       system: [
         { type: 'text', text: SYSTEM_PROMPT + (conocimiento ? '\n\n' + conocimiento : ''), cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: (contextoFechas + restriccion).trim() },
+        { type: 'text', text: (contextoFechas + restriccion + (finanzas ? '\n\n' + finanzas : '')).trim() },
       ],
       messages: historial,
       esfuerzo: 'low',

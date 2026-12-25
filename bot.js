@@ -161,6 +161,17 @@ bot.on('message', async (msg) => {
 
   let texto = textoRaw;
 
+  // ── Fotos de facturas, recibos o transferencias: Chu las lee y siguen el camino de un texto ──
+  // (compra, gasto o tu inversión; siempre con resumen y confirmación antes de guardar)
+  if (!texto && (msg.photo?.length || /^image\//.test(msg.document?.mime_type || ''))) {
+    if (!esAdmin) { await bot.sendMessage(chatId, '📷 Solo el administrador puede registrar facturas por foto.').catch(() => {}); return; }
+    await bot.sendChatAction(chatId, 'typing').catch(() => {});
+    const r = await require('./fotos').textoDeFoto(bot, msg, require('./monitor-pos').fechaHoy());
+    if (!r || r.error) { await bot.sendMessage(chatId, r?.error || '📷 No pude leer la foto.').catch(() => {}); return; }
+    texto = r.texto.slice(0, 4000);
+    await bot.sendMessage(chatId, `📷 Leí la foto: «${texto}»`).catch(() => {});
+  }
+
   // ── Notas de voz: se transcriben y siguen el mismo camino que un texto ──
   if (!texto && (msg.voice || msg.audio || msg.video_note)) {
     await bot.sendChatAction(chatId, 'typing').catch(() => {});
@@ -699,6 +710,7 @@ async function postIniciar() {
 
   // Pérdidas de inventario: cada noche revisa faltantes, anulaciones y conteos de VectorPOS
   require('./perdidas').iniciar({ notificar: avisarAdmin });
+  require('./auditoria-pos').iniciar({ notificar: avisarAdmin });
 
   // Conteos de inventario: sorpresa semanal, vencimientos y recordatorio del conteo del mes
   require('./conteos-programa').programar({
