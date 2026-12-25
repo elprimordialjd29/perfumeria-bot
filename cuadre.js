@@ -308,6 +308,36 @@ function textoBalance(b) {
   return t;
 }
 
+/** La pérdida de inventario producto por producto, agrupada y con su valor; suma exacto el total. */
+function textoPerdidaDetalle(b) {
+  const tipo = p => (/original/i.test(p.nombre) ? 'originales' : p.unidad === 'gr' ? 'esencias' : 'envases');
+  const cant = n => Math.abs(n).toLocaleString('es-CO', { maximumFractionDigits: 1 });
+  const faltan = b.productos.filter(p => p.valorAjuste < 0).sort((a, x) => a.valorAjuste - x.valorAjuste);
+  const sobran = b.productos.filter(p => p.valorAjuste > 0).sort((a, x) => x.valorAjuste - a.valorAjuste);
+  const suma = l => l.reduce((t, p) => t + Math.abs(p.valorAjuste), 0);
+  const falta = suma(faltan), sobra = suma(sobran);
+  let t = `📉 *PÉRDIDA DE INVENTARIO, PRODUCTO POR PRODUCTO*\n_desde ${b.desde} · hoy contra stock anterior + compras − ventas − defectuosos · valorado al costo_\n\n`;
+  t += `🔴 Falta: *$${fp(falta)}* · 🟢 Sobra: *$${fp(sobra)}*\n📉 *Pérdida neta: $${fp(falta - sobra)}*\n`;
+  for (const [k, titulo] of [['envases', '🧴 *ENVASES*'], ['esencias', '💧 *ESENCIAS*'], ['originales', '🎁 *ORIGINALES*']]) {
+    const l = faltan.filter(p => tipo(p) === k);
+    if (!l.length) continue;
+    t += `\n${titulo} — falta *$${fp(suma(l))}*\n`;
+    l.forEach((p, i) => { t += `${i + 1}. ${p.nombre} — ${cant(p.ajuste)} ${p.unidad} × $${fp(p.costoUnidad)} = *$${fp(-p.valorAjuste)}*\n`; });
+  }
+  if (sobran.length) {
+    t += `\n🟢 *LO QUE SOBRA* (se resta de la pérdida) — *$${fp(sobra)}*\n`;
+    sobran.slice(0, 10).forEach(p => { t += `• ${p.nombre} — +${cant(p.ajuste)} ${p.unidad} = $${fp(p.valorAjuste)}\n`; });
+    if (sobran.length > 10) t += `_…y ${sobran.length - 10} más (en el Excel van todos)_\n`;
+  }
+  return t;
+}
+
+const esPreguntaPerdidaDetalle = t => {
+  const x = String(t || '').toLowerCase();
+  if (/conteo/.test(x)) return false;
+  return /(p[eé]rdida|faltante)s?\s+(de\s+inventario\s+)?(por|producto\s+por)\s+producto|discrimin|desglos|detalle\s+de\s+la\s+p[eé]rdida|de\s+d[oó]nde\s+sale\s+la\s+p[eé]rdida|qu[eé]\s+productos\s+faltan/.test(x);
+};
+
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const nombreMes = (m) => `${MESES[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 
@@ -379,4 +409,4 @@ function esPreguntaCuadre(t) {
     || new RegExp(`no\\s+cruza.*${COSAS}|${COSAS}.*no\\s+cruza`).test(x);
 }
 
-module.exports = { costosVendidos, armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, resumenCuadre, esPreguntaCuadre };
+module.exports = { textoPerdidaDetalle, esPreguntaPerdidaDetalle, costosVendidos, armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, resumenCuadre, esPreguntaCuadre };

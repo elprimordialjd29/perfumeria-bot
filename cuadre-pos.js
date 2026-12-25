@@ -136,5 +136,15 @@ async function paqueteCuadre() {
   };
 }
 
-module.exports = { leerCuadre, cuadreDelMes, leerHistoria, validacionDesdeInicio, paqueteCuadre };
+/** «pérdida por producto»: cada producto que falta, con cantidad, costo y valor, más el Excel. */
+async function paquetePerdida() {
+  const v = await validacionDesdeInicio();
+  const excel = await require('./cuadre-excel').excelCuadre(v.resumen, v.b);
+  return {
+    tipo: 'paquete', texto: require('./cuadre').textoPerdidaDetalle(v.b), fotos: [],
+    documento: { buffer: excel, nombre: `perdida-por-producto-${v.resumen.hasta}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', caption: '📊 El detalle completo en Excel (hoja «Producto por producto»).' },
+  };
+}
+
+module.exports = { paquetePerdida, leerCuadre, cuadreDelMes, leerHistoria, validacionDesdeInicio, paqueteCuadre };
 

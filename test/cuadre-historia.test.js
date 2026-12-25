@@ -142,3 +142,34 @@ test('balanceProductos: inicio + compras − ventas − bajas − faltantes + so
   assert.match(t, /TAPA PLANA 50 ML\* — 1 uds/);
   assert.match(t, /Defectuosos.*TAPA PLANA 50 ML: 2 uds/s);
 });
+
+test('pérdida producto por producto: envases y esencias con cantidad, costo y valor, y suman el total', () => {
+  const { textoPerdidaDetalle } = require('../cuadre');
+  const prod = (nombre, unidad, ajuste, costoUnidad) => ({ nombre, unidad, ajuste, costoUnidad, valorAjuste: Math.round(ajuste * costoUnidad) });
+  const productos = [
+    prod('TAPA PLANA 50 ML', 'uds', -12, 1500), prod('ENVASE SINGLER COLOR 30ML', 'uds', -20, 2000),
+    prod('SAUVAGE', 'gr', -85, 400), prod('ACQUA DI GIO', 'gr', -40.5, 300), prod('KHAMRAH ORIGINAL', 'uds', -1, 150000),
+    prod('YARA', 'gr', 30, 350), prod('TAPA BALA 30 ML', 'uds', 0, 1200),
+  ];
+  const t = textoPerdidaDetalle({ desde: '2025-11-05', productos });
+  assert.match(t, /ENVASES.*\$58\.000/);              // 18.000 + 40.000
+  assert.match(t, /ENVASE SINGLER COLOR 30ML — 20 uds × \$2\.000 = \*\$40\.000\*/);
+  assert.match(t, /TAPA PLANA 50 ML — 12 uds × \$1\.500 = \*\$18\.000\*/);
+  assert.match(t, /ESENCIAS.*\$46\.150/);             // 34.000 + 12.150
+  assert.match(t, /SAUVAGE — 85 gr × \$400 = \*\$34\.000\*/);
+  assert.match(t, /ACQUA DI GIO — 40,5 gr/);
+  assert.match(t, /ORIGINALES.*\$150\.000/);
+  assert.match(t, /Falta: \*\$254\.150/);
+  assert.match(t, /Sobra: \*\$10\.500/);
+  assert.match(t, /Pérdida neta: \$243\.650/);
+  assert.match(t, /YARA/);                            // lo que sobra también se ve
+  assert.doesNotMatch(t, /TAPA BALA/);                // lo que cuadra no sale
+  assert.ok(t.indexOf('SINGLER') < t.indexOf('TAPA PLANA'), 'de mayor a menor');
+});
+
+test('pregunta por la pérdida discriminada', () => {
+  const { esPreguntaPerdidaDetalle } = require('../cuadre');
+  for (const t of ['pérdida por producto', 'discrimina la pérdida', 'detalle de la pérdida', 'de dónde sale la pérdida', 'desglose de la pérdida', 'qué productos faltan', 'pérdida discriminada', 'dame la pérdida de inventario por producto'])
+    assert.ok(esPreguntaPerdidaDetalle(t), t);
+  for (const t of ['pérdidas', 'cuadre', 'qué esencias se están acabando', 'faltantes en los conteos']) assert.ok(!esPreguntaPerdidaDetalle(t), t);
+});
