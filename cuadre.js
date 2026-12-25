@@ -347,7 +347,7 @@ const esPreguntaDescuadreDetalle = t => /descuadr\w*\s+(por\s+producto|discrimin
 const esPreguntaPerdidaDetalle = t => {
   const x = String(t || '').toLowerCase();
   if (/conteo|descuadr/.test(x)) return false;
-  return /(p[eé]rdida|faltante)s?\s+(de\s+inventario\s+)?(por|producto\s+por)\s+producto|discrimin|desglos|detalle\s+de\s+la\s+p[eé]rdida|de\s+d[oó]nde\s+sale\s+la\s+p[eé]rdida|qu[eé]\s+productos\s+faltan|qu[eé]\s+productos?\b.*\b(perd|pierd)\w*|(esencias?|envases?|productos?|originales?)\b.*\bse\s+pierden/.test(x);
+  return /(p[eé]rdida|faltante)s?\s+(de\s+inventario\s+)?(por|producto\s+por)\s+producto|discrimin|desglos|detalle\s+de\s+la\s+p[eé]rdida|de\s+d[oó]nde\s+sale\s+la\s+p[eé]rdida|qu[eé]\s+productos\s+faltan|qu[eé]\s+productos?\b.*\b(perd|pierd)\w*|(esencias?|envases?|productos?|originales?)\b.*\bse\s+pierden|cada\s+producto\s+(perdid|que\s+falt)/.test(x);
 };
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];

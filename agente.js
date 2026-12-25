@@ -680,7 +680,7 @@ async function procesarMensaje(texto, esAdmin = true) {
     });
     historial.push({ role: 'assistant', content: raw });
     const limpio = await guardarAprendizajes(raw, esAdmin);
-    const tag = require('./diccionario').leerTag(limpio);
+    const tag = require('./diccionario').leerTag(limpio, { admin: esAdmin });
     if (tag) return await require('./diccionario').ejecutar(tag, { esAdmin, texto });
     return await ejecutarAccion(limpio);
   } catch (e) {

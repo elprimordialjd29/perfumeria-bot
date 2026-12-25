@@ -48,3 +48,9 @@ test('lo que no es del diccionario sigue su camino normal', () => {
   for (const f of ['hola', 'ventas de hoy', 'inventario de esencias', 'puse 500 mil de mi bolsillo para envases', 'se pagó el arriendo, 1 millón'])
     assert.equal(D.rutaDirecta(f), null, f);
 });
+
+test('para el administrador, el informe viejo de faltantes que escoja la IA se cambia por el cuadre exacto', () => {
+  assert.deepEqual(D.leerTag('[FALTANTES]', { admin: true }), { id: 'cuadre', arg: '' });
+  assert.equal(D.leerTag('[FALTANTES]'), null);   // los demás usuarios siguen con el de siempre
+  assert.equal(D.rutaDirecta('dame el valor de cada producto perdido')?.id, 'perdida');
+});

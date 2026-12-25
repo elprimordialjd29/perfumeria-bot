@@ -112,9 +112,12 @@ const POR_TAG = new Map(ENTRADAS.map(e => [e.tag.slice(1, -1), e.id]));
 const RE_TAG = new RegExp(`^\\s*\\[?(${[...POR_TAG.keys()].sort((a, b) => b.length - a.length).join('|')})(?::([^\\]\\s]*))?\\]?(?=[\\s.!]|$)`);
 
 /** La etiqueta que puso la IA, si es de este diccionario. */
-function leerTag(raw) {
+function leerTag(raw, { admin = false } = {}) {
   const m = String(raw || '').match(RE_TAG);
-  return m ? { id: POR_TAG.get(m[1]), arg: m[2] || '' } : null;
+  if (m) return { id: POR_TAG.get(m[1]), arg: m[2] || '' };
+  // El informe viejo de faltantes no cuenta el stock anterior: al dueño le damos el cuadre exacto
+  if (admin && /^\s*\[?FALTANTES\]?(?=[\s.!]|$)/.test(String(raw || ''))) return { id: 'cuadre', arg: '' };
+  return null;
 }
 
 /** Las instrucciones para la IA: cada función con su etiqueta y formas de preguntar. */
@@ -124,7 +127,7 @@ function accionesParaIA() {
     const tag = e.arg ? `${e.tag.slice(0, -1)}:${e.arg}]` : e.tag;
     t += `${tag} → ${e.responde}. Ej: "${[...e.frases.slice(0, 2), ...e.otras].join('" / "')}"\n`;
   }
-  t += 'Estas etiquetas van antes que [FALTANTES], [VENTAS_INVENTARIO] y [RESTOCK] cuando pregunten por lo que faltó, cuánto vale lo perdido o lo que no cruza; [RESTOCK] es solo lo que está en cero para volver a comprar.\n';
+  t += 'Estas etiquetas van antes que [FALTANTES], [VENTAS_INVENTARIO] y [RESTOCK] cuando pregunten por lo que faltó, cuánto vale lo perdido o lo que no cruza; [RESTOCK] es solo lo que está en cero para volver a comprar. Si preguntan si el inventario está completo, si cuadra o si falta mercancía → [CUADRE], no [VENTAS_INVENTARIO].\n';
   t += 'En [CUENTA_MES:YYYY-MM] pon el mes que pidió (sin mes = el actual). Para «puse X de mi bolsillo» o «pagué yo X» NO uses etiqueta: Chu ya lo maneja.\n';
   return t;
 }
