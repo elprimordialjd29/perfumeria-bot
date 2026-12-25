@@ -152,7 +152,7 @@ const RE_MES = new RegExp(`\\b(${MESES.join('|')})\\b`, 'i');
 function esPreguntaCuenta(t) {
   const s = String(t || '').toLowerCase();
   if (/cuadr/.test(s)) return false;
-  return /cuenta del? (mes|a[nñ]o)|cuenta de (este|el) mes|cuentas? del? (negocio|local)|\bcuenta de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b|(ganancias?|utilidad(es)?) (del?|en|de este) (mes|negocio|local|a[nñ]o|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|cu[aá]nto (me |nos )?(qued[oó]|gan[eéaó]|ganamos)|punto de equilibrio|estado de resultados|para no perder/.test(s);
+  return /cuenta del? (mes|a[nñ]o)|cuenta de (este|el) mes|cuentas? del? (negocio|local)|\bcuenta de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b|(ganancias?|utilidad(es)?) (del?|en|de este) (mes|negocio|local|a[nñ]o|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|cu[aá]nto (me |nos )?(qued[oó]|gan[eéaó]|ganamos)|punto de equilibrio|estado de resultados|para no perder|(ganando|perdiendo)\b.*\b(plata|dinero)|\b(plata|dinero)\b.*\b(ganando|perdiendo)/.test(s);
 }
 
 function esPreguntaPendientes(t) {

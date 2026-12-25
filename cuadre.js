@@ -342,12 +342,12 @@ function textoPerdidaDetalle({ titulo, subtitulo = '', desde, items }) {
 /** El descuadre completo (hoy contra lo que debería haber), en la misma forma. */
 const itemsDescuadre = b => b.productos.filter(p => p.valorAjuste).map(p => ({ nombre: p.nombre, unidad: p.unidad, cantidad: -p.ajuste, valor: -p.valorAjuste }));
 
-const esPreguntaDescuadreDetalle = t => /descuadr\w*\s+(por\s+producto|discriminad|detallad)|(detalle|desglose)\s+del\s+descuadr|discrimina\w*\s+(el\s+)?descuadr/i.test(String(t || ''));
+const esPreguntaDescuadreDetalle = t => /descuadr\w*\s+(por\s+producto|discriminad|detallad|complet)|no\s+(cruza|cuadra)\w*.*\bproducto|productos?\s+(que\s+)?no\s+(cruza|cuadra)|(detalle|desglose)\s+del\s+descuadr|discrimina\w*\s+(el\s+)?descuadr/i.test(String(t || ''));
 
 const esPreguntaPerdidaDetalle = t => {
   const x = String(t || '').toLowerCase();
   if (/conteo|descuadr/.test(x)) return false;
-  return /(p[eé]rdida|faltante)s?\s+(de\s+inventario\s+)?(por|producto\s+por)\s+producto|discrimin|desglos|detalle\s+de\s+la\s+p[eé]rdida|de\s+d[oó]nde\s+sale\s+la\s+p[eé]rdida|qu[eé]\s+productos\s+faltan/.test(x);
+  return /(p[eé]rdida|faltante)s?\s+(de\s+inventario\s+)?(por|producto\s+por)\s+producto|discrimin|desglos|detalle\s+de\s+la\s+p[eé]rdida|de\s+d[oó]nde\s+sale\s+la\s+p[eé]rdida|qu[eé]\s+productos\s+faltan|qu[eé]\s+productos?\b.*\b(perd|pierd)\w*/.test(x);
 };
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -416,7 +416,7 @@ function esPreguntaCuadre(t) {
   if (/caja/.test(x)) return false;
   if (/conteo|f[ií]sico|cr[ií]tico/.test(x)) return false; // esos son las pérdidas de los conteos y el balance urgente
   const COSAS = '(esencias?|envases?|inventario|originales?|mercanc[ií]a)';
-  return /\bcuadr(e|a|an|en|ar)\b/.test(x) || /descuadr/.test(x) || /diferencias?\b.*(compras?|inventario|ventas?)/.test(x)
+  return /\bcuadr(e|a|an|en|ar)\b/.test(x) || /descuadr/.test(x) || /(perd|pierd)\w*\s+(de\s+)?mercanc|mercanc[ií]a\s.*(perd|pierd)/.test(x) || /diferencias?\b.*(compras?|inventario|ventas?)/.test(x)
     || new RegExp(`(falt|sobr)(a|an|ante|antes|e)?\\s+(me\\s+)?(de|en)\\s+(el\\s+|la\\s+|las\\s+|los\\s+)?${COSAS}`).test(x)
     || new RegExp(`no\\s+cruza.*${COSAS}|${COSAS}.*no\\s+cruza`).test(x);
 }

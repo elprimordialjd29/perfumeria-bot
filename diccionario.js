@@ -12,8 +12,8 @@ const ENTRADAS = [
     otras: ['cómo va la venta', 'voy bien hoy?', 'resumen rápido del día'],
     responde: 'metas del día y del mes, lo que se acaba y lo más vendido' },
   { id: 'cuenta', grupo: 'cuentas', tag: '[CUENTA_MES]', arg: 'YYYY-MM', titulo: 'La cuenta del mes',
-    frases: ['cuenta del mes', 'cuenta de noviembre', 'cuánto me quedó', 'cuánto gané', 'ganancias del mes', 'punto de equilibrio', 'estado de resultados', 'cuánto tengo que vender para no perder'],
-    otras: ['estoy ganando o perdiendo plata?', 'cómo quedó el negocio en octubre', 'cuánto fue la utilidad', 'me está dando plata la tienda?', 'balance financiero del mes'],
+    frases: ['cuenta del mes', 'cuenta de noviembre', 'cuánto me quedó', 'cuánto gané', 'ganancias del mes', 'punto de equilibrio', 'estado de resultados', 'cuánto tengo que vender para no perder', 'estoy ganando o perdiendo plata?', 'estoy perdiendo dinero'],
+    otras: ['cómo quedó el negocio en octubre', 'cuánto fue la utilidad', 'me está dando plata la tienda?', 'balance financiero del mes'],
     responde: 'ventas, costo, margen, gastos fijos, lo que pusiste de tu bolsillo, resultado real y cuánto vender para no perder' },
   { id: 'pendientes', grupo: 'cuentas', tag: '[PENDIENTES]', titulo: 'Lo que falta por anotar',
     frases: ['pendientes', 'lo que falta', 'qué falta por anotar', 'qué hay que corregir', 'pendientes del negocio'],
@@ -30,22 +30,22 @@ const ENTRADAS = [
     otras: ['hay facturas anuladas raras?', 'alguien está anulando ventas?', 'hay gastos repetidos?', 'qué cosas extrañas ves en el pos', 'quién anuló facturas'],
     responde: 'lo que no cuadra en VectorPOS (ventas contra pagos, anulaciones, descuentos, cierres, gastos repetidos, inventario), cada cosa con su solución' },
   { id: 'auditoria_completa', grupo: 'auditoria', tag: '[AUDITORIA_COMPLETA]', titulo: 'Auditoría completa',
-    frases: ['auditoría completa', 'toda la auditoría'],
-    otras: ['muéstrame todos los hallazgos', 'la lista entera de lo que no cuadra', 'todas las anomalías sin resumir'],
+    frases: ['auditoría completa', 'toda la auditoría', 'la lista entera de lo que no cuadra'],
+    otras: ['muéstrame todos los hallazgos', 'todas las anomalías sin resumir'],
     responde: 'la misma auditoría con todos los hallazgos, sin recortar' },
 
   // ── INVENTARIO Y PÉRDIDAS ──
   { id: 'cuadre', grupo: 'inventario', tag: '[CUADRE]', titulo: 'Cuadre de inventario',
-    frases: ['cuadre', 'cuadre de inventario', 'descuadre', 'cuánto falta en esencias', 'faltante de envases', 'qué no cruza en el inventario', 'las ventas cuadran', 'diferencias entre compras e inventario'],
-    otras: ['está completo el inventario?', 'cuadra lo que compré con lo que vendí?', 'se está perdiendo mercancía?', 'cómo están las existencias contra las ventas'],
+    frases: ['cuadre', 'cuadre de inventario', 'descuadre', 'cuánto falta en esencias', 'faltante de envases', 'qué no cruza en el inventario', 'las ventas cuadran', 'diferencias entre compras e inventario', 'se está perdiendo mercancía?'],
+    otras: ['está completo el inventario?', 'cuadra lo que compré con lo que vendí?', 'me hace falta mercancía?'],
     responde: 'ventas, compras e inventario desde la primera venta: lo que falta y sobra por tipo, merma de esencias, envases faltantes, gráficas y Excel' },
   { id: 'perdida', grupo: 'inventario', tag: '[PERDIDA_PRODUCTO]', titulo: 'Pérdida producto por producto',
-    frases: ['pérdida por producto', 'discrimina la pérdida', 'detalle de la pérdida', 'de dónde sale la pérdida', 'qué productos faltan', 'pérdida discriminada'],
-    otras: ['en qué productos estoy perdiendo', 'cuáles esencias se pierden más', 'qué envases faltan y cuánto valen', 'la lista de lo que faltó'],
+    frases: ['pérdida por producto', 'discrimina la pérdida', 'detalle de la pérdida', 'de dónde sale la pérdida', 'qué productos faltan', 'pérdida discriminada', 'en qué productos estoy perdiendo'],
+    otras: ['cuáles esencias se pierden más', 'qué envases faltan y cuánto valen', 'la lista de lo que faltó'],
     responde: 'lo que faltó y sobró en los conteos, producto por producto (envases, esencias, originales) con cantidad × costo = valor, neto por tipo y Excel' },
   { id: 'descuadre', grupo: 'inventario', tag: '[DESCUADRE_PRODUCTO]', titulo: 'Descuadre producto por producto',
-    frases: ['descuadre por producto', 'detalle del descuadre', 'descuadre discriminado'],
-    otras: ['todo lo que no cruza producto por producto', 'el descuadre completo con valores', 'qué productos no cuadran contra lo que debería haber'],
+    frases: ['descuadre por producto', 'detalle del descuadre', 'descuadre discriminado', 'todo lo que no cruza producto por producto', 'el descuadre completo con valores', 'qué productos no cuadran contra lo que debería haber'],
+    otras: ['muéstrame cada producto que no cruza', 'el descuadre con todos los productos', 'lo que no cuadra de cada producto con valor'],
     responde: 'todo lo que no cruza (también lo cambiado en conteos sin anotar la diferencia), producto por producto con su valor' },
   { id: 'perdidas_conteos', grupo: 'inventario', tag: '[PERDIDAS_CONTEOS]', titulo: 'Pérdidas en los conteos',
     frases: ['pérdidas', 'faltantes en los conteos', 'nos están robando', 'sobrantes'],
@@ -93,7 +93,7 @@ function rutaDirecta(texto) {
   const t = String(texto || '').trim();
   if (!t) return null;
   if (esDiccionario(t)) return { id: 'diccionario', arg: '' };
-  if (require('./auditoria').esPreguntaAuditoria(t)) return { id: /complet|toda/i.test(t) ? 'auditoria_completa' : 'auditoria', arg: '' };
+  if (require('./auditoria').esPreguntaAuditoria(t)) return { id: /complet|toda|entera|sin resumir|todos los hallazgos/i.test(t) ? 'auditoria_completa' : 'auditoria', arg: '' };
   if (require('./inversion').esPreguntaInversion(t)) return { id: 'inversion', arg: '' };
   if (require('./asistente').pideBriefing(t)) return { id: 'como_voy', arg: '' };
   if (require('./conteos').pedidoConteo(t) === 'estado') return { id: 'conteo_estado', arg: '' };
@@ -124,6 +124,7 @@ function accionesParaIA() {
     const tag = e.arg ? `${e.tag.slice(0, -1)}:${e.arg}]` : e.tag;
     t += `${tag} → ${e.responde}. Ej: "${[...e.frases.slice(0, 2), ...e.otras].join('" / "')}"\n`;
   }
+  t += 'Estas etiquetas van antes que [FALTANTES], [VENTAS_INVENTARIO] y [RESTOCK] cuando pregunten por lo que faltó, cuánto vale lo perdido o lo que no cruza; [RESTOCK] es solo lo que está en cero para volver a comprar.\n';
   t += 'En [CUENTA_MES:YYYY-MM] pon el mes que pidió (sin mes = el actual). Para «puse X de mi bolsillo» o «pagué yo X» NO uses etiqueta: Chu ya lo maneja.\n';
   return t;
 }
