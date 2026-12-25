@@ -45,7 +45,7 @@ test('solo el administrador ve cuentas, auditoría e inventario', async () => {
 });
 
 test('lo que no es del diccionario sigue su camino normal', () => {
-  for (const f of ['hola', 'ventas de hoy', 'inventario de esencias', 'puse 500 mil de mi bolsillo para envases', 'se pagó el arriendo, 1 millón'])
+  for (const f of ['hola', 'ventas de hoy', 'inventario de esencias', 'puse 500 mil de mi bolsillo para envases', 'se pagó el arriendo, 1 millón', 'borra la inversión 3', 'elimina la inversión 12', 'abre el conteo'])
     assert.equal(D.rutaDirecta(f), null, f);
 });
 

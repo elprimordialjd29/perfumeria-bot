@@ -94,7 +94,7 @@ function rutaDirecta(texto) {
   if (!t) return null;
   if (esDiccionario(t)) return { id: 'diccionario', arg: '' };
   if (require('./auditoria').esPreguntaAuditoria(t)) return { id: /complet|toda|entera|sin resumir|todos los hallazgos/i.test(t) ? 'auditoria_completa' : 'auditoria', arg: '' };
-  if (require('./inversion').esPreguntaInversion(t)) return { id: 'inversion', arg: '' };
+  if (require('./inversion').esPreguntaInversion(t) && !/borr|elimin|quit/i.test(t)) return { id: 'inversion', arg: '' }; // borrar lo hace inversion.atender
   if (require('./asistente').pideBriefing(t)) return { id: 'como_voy', arg: '' };
   if (require('./conteos').pedidoConteo(t) === 'estado') return { id: 'conteo_estado', arg: '' };
   const cm = require('./cuenta-mes');
