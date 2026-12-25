@@ -25,6 +25,11 @@ const OPCIONES = [
   ['43', 'Gráfica cajeros'],       ['44', 'Gráfica medios de pago'], ['45', 'Gráfica horas pico'],
   ['46', 'Gráfica días semana'],
   ['V',  'Ver requerimientos'],
+  // Contador y auditor (diccionario.js)
+  ['50', '¿Cómo voy?'],            ['51', 'Cuenta del mes'],       ['52', 'Pendientes'],
+  ['53', 'Mi inversión'],          ['54', 'Auditoría'],            ['55', 'Auditoría completa'],
+  ['56', 'Cuadre'],                ['57', 'Pérdida por producto'], ['58', 'Descuadre por producto'],
+  ['59', 'Pérdidas en conteos'],   ['60', 'Diccionario'],
 ];
 
 const MALO = /❌|no pude|error|undefined|NaN|\[object Object\]|timeout/i;
