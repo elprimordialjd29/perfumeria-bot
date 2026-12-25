@@ -73,9 +73,14 @@ if (errores.length > 0) {
 const ADMIN_ID   = process.env.TELEGRAM_ADMIN_ID;
 
 // Aviso al dueño por Telegram (si el Markdown falla, se manda sin formato)
-function avisarAdmin(t) {
-  return bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' })
-    .catch(() => bot.sendMessage(ADMIN_ID, String(t).replace(/[*_]/g, '')));
+// Telegram corta en 4.096 caracteres: los avisos largos (p. ej. la auditoría) salen en partes
+async function avisarAdmin(t) {
+  let ultimo;
+  for (const parte of require('./partir-mensaje').partirMensaje(String(t))) {
+    ultimo = await bot.sendMessage(ADMIN_ID, parte, { parse_mode: 'Markdown' })
+      .catch(() => bot.sendMessage(ADMIN_ID, parte.replace(/[*_]/g, '')));
+  }
+  return ultimo;
 }
 const TOKEN      = process.env.TELEGRAM_TOKEN;
 const PORT       = parseInt(process.env.PORT) || 3000;
