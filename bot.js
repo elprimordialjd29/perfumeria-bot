@@ -208,6 +208,7 @@ bot.on('message', async (msg) => {
     '/graficas': 'graficas',         '/tablero': 'tablero',
     '/historico': 'historico',       '/memoria': 'qué sabes',
     '/revisar': '__autoprueba__',
+    ...Object.fromEntries(require('./diccionario').COMANDOS.map(c => ['/' + c.command, c.frase])),
   };
   const cmdBase = texto.split('@')[0].toLowerCase();
   if (SLASH_MAP[cmdBase]) texto = SLASH_MAP[cmdBase];
@@ -736,6 +737,7 @@ async function postIniciar() {
   try {
     await bot.setMyCommands([
       { command: 'menu',         description: 'Ver menú principal' },
+      ...require('./diccionario').COMANDOS.map(({ command, description }) => ({ command, description })),
       { command: 'hoy',          description: 'Ventas de hoy' },
       { command: 'mes',          description: 'Ventas de este mes' },
       { command: 'mesanterior',  description: 'Ventas del mes pasado' },

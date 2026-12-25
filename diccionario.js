@@ -176,4 +176,29 @@ async function ejecutar({ id, arg }, { esAdmin = false, texto = '' } = {}) {
   return null;
 }
 
-module.exports = { ENTRADAS, BASICAS, rutaDirecta, leerTag, accionesParaIA, textoDiccionario, ejecutar, esDiccionario };
+// ── Menús de Telegram ──
+// Comandos «/» (van a la lista de Telegram) y números del menú, sacados de este mismo diccionario
+const COMANDOS = [
+  { command: 'comovoy', id: 'como_voy', frase: 'cómo voy', description: '📊 ¿Cómo voy? Metas del día y del mes' },
+  { command: 'cuenta', id: 'cuenta', frase: 'cuenta del mes', description: '💰 Cuenta del mes: ganancia real y equilibrio' },
+  { command: 'pendientes', id: 'pendientes', frase: 'pendientes', description: '📝 Lo que falta por anotar en VectorPOS' },
+  { command: 'inversion', id: 'inversion', frase: 'mi inversión', description: '💼 Tu inversión: lo que has puesto de tu bolsillo' },
+  { command: 'auditoria', id: 'auditoria', frase: 'auditoría', description: '🕵️ Auditoría: lo que no cuadra y su solución' },
+  { command: 'cuadre', id: 'cuadre', frase: 'cuadre', description: '⚖️ Cuadre de inventario con gráficas y Excel' },
+  { command: 'perdida', id: 'perdida', frase: 'pérdida por producto', description: '📉 Pérdida producto por producto' },
+  { command: 'descuadre', id: 'descuadre', frase: 'descuadre por producto', description: '🔍 Todo lo que no cruza, producto por producto' },
+  { command: 'perdidas', id: 'perdidas_conteos', frase: 'pérdidas', description: '🔎 Faltantes y sobrantes de los conteos' },
+  { command: 'diccionario', id: 'diccionario', frase: 'diccionario', description: '📖 Todo lo que le puedes preguntar a Chu' },
+];
+const MENU = { '50': 'como_voy', '51': 'cuenta', '52': 'pendientes', '53': 'inversion', '54': 'auditoria', '55': 'auditoria_completa', '56': 'cuadre', '57': 'perdida', '58': 'descuadre', '59': 'perdidas_conteos', '60': 'diccionario' };
+const tagDeMenu = n => (ENTRADAS.find(e => e.id === MENU[n]) || {}).tag || null;
+function textoMenu() {
+  const n = id => Object.keys(MENU).find(k => MENU[k] === id);
+  return `💼 *CONTADOR Y AUDITOR*\n` +
+    `${n('como_voy')}·¿Cómo voy?  ${n('cuenta')}·Cuenta del mes  ${n('pendientes')}·Pendientes  ${n('inversion')}·Mi inversión\n` +
+    `${n('auditoria')}·🕵️ Auditoría  ${n('auditoria_completa')}·Auditoría completa\n` +
+    `${n('cuadre')}·⚖️ Cuadre  ${n('perdida')}·📉 Pérdida por producto  ${n('descuadre')}·Descuadre por producto\n` +
+    `${n('perdidas_conteos')}·Pérdidas en conteos  ${n('diccionario')}·📖 Diccionario\n\n`;
+}
+
+module.exports = { COMANDOS, MENU, tagDeMenu, textoMenu, ENTRADAS, BASICAS, rutaDirecta, leerTag, accionesParaIA, textoDiccionario, ejecutar, esDiccionario };

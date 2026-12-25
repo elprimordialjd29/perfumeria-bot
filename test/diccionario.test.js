@@ -54,3 +54,18 @@ test('para el administrador, el informe viejo de faltantes que escoja la IA se c
   assert.equal(D.leerTag('[FALTANTES]'), null);   // los demás usuarios siguen con el de siempre
   assert.equal(D.rutaDirecta('dame el valor de cada producto perdido')?.id, 'perdida');
 });
+
+test('menú de Telegram: cada comando «/» y cada número del contador llegan a su función', () => {
+  assert.ok(D.COMANDOS.length >= 8);
+  for (const c of D.COMANDOS) {
+    assert.match(c.command, /^[a-z]{3,32}$/, c.command);         // lo que Telegram acepta
+    assert.ok(c.description.length > 3 && c.description.length <= 256, c.command);
+    assert.equal(D.rutaDirecta(c.frase)?.id, c.id, `/${c.command}`);
+  }
+  for (const [n, id] of Object.entries(D.MENU)) {
+    assert.ok(D.ENTRADAS.some(e => e.id === id), n);
+    assert.ok(D.textoMenu().includes(`${n}·`), n);
+  }
+  const tag = D.tagDeMenu('54');
+  assert.deepEqual(D.leerTag(tag), { id: D.MENU['54'], arg: '' });
+});

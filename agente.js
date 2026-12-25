@@ -486,6 +486,8 @@ async function procesarMensaje(texto, esAdmin = true) {
   }
 
   // Atajo directo por número de menú
+  { const dicc = require('./diccionario'), tm = dicc.tagDeMenu(t);  // 50–60: contador y auditor
+    if (tm) return await dicc.ejecutar(dicc.leerTag(tm), { esAdmin, texto: t }); }
   if (MENU_ACCIONES[t]) {
     const accion = MENU_ACCIONES[t];
     historial.push({ role: 'user', content: texto });
@@ -3517,6 +3519,7 @@ function mensajeBienvenida() {
 function mensajeMenu() {
   return (
     `✨ *SALMA PERFUM*\n\n` +
+    require('./diccionario').textoMenu() +
 
     `📈 *VENTAS*\n` +
     `1·Hoy  2·Mes  3·Mes ant  4·Semana  5·Rango  6·General\n\n` +
