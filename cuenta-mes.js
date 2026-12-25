@@ -6,7 +6,8 @@ const fp = n => Math.round(Math.abs(n || 0)).toLocaleString('es-CO');
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 // Pagos fijos que contó el dueño: Michell cada 15 días, Moisés por día trabajado,
-// arriendo y administración el 15 de cada mes (diciembre 2026: mudanza a 2 locales juntos)
+// arriendo y administración el 15 de cada mes (diciembre 2026: el local creció, dos espacios unidos
+// que son un solo local pero se pagan a dos dueños distintos)
 const FIJOS = {
   michell: [{ desde: '2025-01', valor: 1000000 }], // sueldo mensual por fechas (se paga cada 15 días)
   moisesDia: 60000,
@@ -248,7 +249,7 @@ function consejosFinancieros(c, anteriores = []) {
     const anterior = arriendoDe(m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`);
     const extra = c.arriendo - anterior;
     let t = `El arriendo y la administración se llevan el ${pct(c.arriendo / base * 100)} de lo que vendes (lo sano es menos del 15-20%).`;
-    if (extra > 0 && margen > 0) t += ` Con el segundo local pagas $${fp(extra)} más al mes: el segundo local tiene que vender al menos $${fp(extra / margen)} al mes solo para pagarse.`;
+    if (extra > 0 && margen > 0) t += ` Desde que el local es más grande (dos espacios unidos que se pagan a dos dueños) pagas $${fp(extra)} más al mes: para cubrir ese aumento tienes que vender al menos $${fp(extra / margen)} más al mes.`;
     k.push({ clave: 'arriendo', impacto: Math.max(extra, c.arriendo - base * 0.2), texto: t });
   }
   if (c.ventas > 0 && c.faltanteNeto > c.ventas * 0.03) {

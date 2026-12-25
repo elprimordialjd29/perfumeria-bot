@@ -69,14 +69,16 @@ test('forzar lee de nuevo aunque haya copia fresca', async () => {
 test('si la lectura falla se puede volver a intentar y la copia anterior sigue', async () => {
   const r = reloj();
   let falla = false, lecturas = 0;
+  const avisos = [];
   const l = crearLector(async () => { lecturas++; if (falla) throw new Error('VectorPOS caído'); return 'ok'; },
-    { fresco: 20 * MIN, viejo: 26 * 60 * MIN, ahora: r.ahora });
+    { fresco: 20 * MIN, viejo: 26 * 60 * MIN, ahora: r.ahora, avisar: (t) => avisos.push(t) });
   await l.obtener();
   r.pasar(30 * MIN);
   falla = true;
   await assert.rejects(l.obtener(), /VectorPOS caído/);
   assert.strictEqual(await l.obtener({ rapido: true }), 'ok', 'la copia anterior no se pierde');
   await new Promise(res => setImmediate(res));
+  assert.match(avisos.join(' '), /VectorPOS caído/, 'el fallo por detrás queda avisado');
   falla = false;
   assert.strictEqual(await l.obtener(), 'ok');
   assert.ok(lecturas >= 3);

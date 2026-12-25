@@ -287,7 +287,11 @@ test('asesor: recomendaciones ordenadas por plata, con cifras concretas', () => 
   assert.match(eq.texto, /por día/);
   const arr = k.find(x => x.clave === 'arriendo');
   assert.match(arr.texto, /\d+%/);
-  assert.match(arr.texto, /segundo local/);
+  // Es un solo local más grande (dos espacios unidos, dos dueños), no dos locales
+  assert.doesNotMatch(arr.texto, /segundo local|dos locales|2 locales/i);
+  assert.match(arr.texto, /el local es más grande/);
+  assert.match(arr.texto, /dos dueños/);
+  assert.match(arr.texto, /vender al menos \$[\d.]+ más al mes/);
   const mg = k.find(x => x.clave === 'margen');
   assert.match(mg.texto, /65%.*57%|bajó/);
   // un mes sano no inventa problemas
