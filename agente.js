@@ -454,7 +454,12 @@ async function procesarMensaje(texto, esAdmin = true) {
 
   // ── Registrar gastos («se pagó el arriendo, 1 millón») — muestra resumen y pide confirmar ──
   { const pc = require('./conteos').pedidoConteo(t); if (pc) { if (!esAdmin) return '⛔ Solo el administrador puede abrir o revisar los conteos.'; const P = require('./conteos-programa'), cdb = require('./conteos-db'); return (pc === 'abrir' ? await P.abrirMensual({ db: cdb, leerInventario: o => require('./monitor-pos').consultarTodoInventario(o) }) : await P.estadoConteo({ db: cdb })).texto; } }
-  if (require('./cuadre').esPreguntaCuadre(t)) return esAdmin ? (await (/\bmes\b|este mes|diciembre|enero/i.test(t) ? require('./cuadre-pos').cuadreDelMes() : require('./cuadre-pos').validacionDesdeInicio()).catch(e => ({ texto: `❌ No pude leer VectorPOS para el cuadre: ${e.message}. Intenta en un minuto.` }))).texto : '⛔ Solo el administrador puede ver el cuadre de ventas, compras e inventario.';
+  if (require('./cuadre').esPreguntaCuadre(t)) {
+    if (!esAdmin) return '⛔ Solo el administrador puede ver el cuadre de ventas, compras e inventario.';
+    const cp = require('./cuadre-pos'), falla = e => `❌ No pude leer VectorPOS para el cuadre: ${e.message}. Intenta en un minuto.`;
+    if (/\bmes\b|este mes|diciembre|enero/i.test(t)) return (await cp.cuadreDelMes().catch(e => ({ texto: falla(e) }))).texto;
+    return await cp.paqueteCuadre().catch(falla);
+  }
   if (require('./perdidas').esPreguntaPerdidas(t)) return esAdmin ? (await require('./perdidas').textoPerdidas()).texto : '⛔ Solo el administrador puede ver las pérdidas de inventario.';
   if (require('./ventas').pareceVenta(t)) return await require('./ventas').prepararVenta(t, { esAdmin });
   if (require('./compras').pareceCompra(t)) return await require('./compras').prepararCompra(t, { esAdmin });

@@ -98,7 +98,7 @@ function aPartes(r) {
   if (r == null) return out;
   if (typeof r === 'string') out.textos.push(r);
   else if (r.tipo === 'mensajes') out.textos.push(...r.partes);
-  else if (r.tipo === 'fotos') {
+  else if (r.tipo === 'fotos' || r.tipo === 'paquete') {
     for (const f of r.fotos || []) {
       out.imagenes.push({ png: Buffer.from(f.buffer).toString('base64'), texto: f.caption || '' });
     }
@@ -243,6 +243,47 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
       res.status(503).json({ error: 'No pude sacar ese informe ahora. Intenta en un minuto.' });
     }
   });
+  // ── Cuadre de inventario desde que hay ventas (lee todo VectorPOS: la primera vez tarda ~2 min) ──
+  let _cuadreEnCurso = null, _cuadreError = null;
+  const cuadreListo = () => {
+    if (!_cuadreEnCurso) {
+      _cuadreError = null;
+      _cuadreEnCurso = require('./cuadre-pos').validacionDesdeInicio()
+        .catch(e => { _cuadreError = e.message; console.error('🌐 Panel cuadre:', e.message); return null; })
+        .finally(() => { setTimeout(() => { _cuadreEnCurso = null; }, 1000); });
+    }
+    return _cuadreEnCurso;
+  };
+  app.get('/api/panel/cuadre', soloAdmin, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const espera = cuadreListo();
+    // Responde en máx. 20 s; si VectorPOS sigue leyendo, la página vuelve a preguntar
+    const v = await Promise.race([espera, new Promise(r => setTimeout(() => r(undefined), 20000))]);
+    if (v === undefined) return res.json({ cargando: true });
+    if (!v) return res.status(503).json({ error: `No pude leer VectorPOS: ${_cuadreError || 'sin respuesta'}. Intenta en un minuto.` });
+    const tipo = p => (/original/i.test(p.nombre) ? 'Original' : p.unidad === 'gr' ? 'Esencia' : 'Envase');
+    res.json({
+      ...v.resumen,
+      productos: v.b.productos.map(p => ({ nombre: p.nombre, tipo: tipo(p), unidad: p.unidad, inicio: p.inicio, compras: p.compras, vendido: p.vendido, bajas: p.bajas, hoy: p.hoy, ajuste: p.ajuste, valor: p.valorAjuste, merma: p.merma, oculto: p.oculto }))
+        .sort((x, y) => x.valor - y.valor),
+      bajas: v.b.bajas, mermaMax: v.b.mermaMax,
+    });
+  });
+  app.get('/api/panel/cuadre.xlsx', soloAdmin, async (req, res) => {
+    const v = await cuadreListo();
+    if (!v) return res.status(503).json({ error: 'No pude leer VectorPOS. Intenta en un minuto.' });
+    const buf = await require('./cuadre-excel').excelCuadre(v.resumen, v.b);
+    res.set('Content-Disposition', `attachment; filename="cuadre-salma-${v.resumen.hasta}.xlsx"`);
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(buf);
+  });
+  app.get('/api/panel/cuadre/grafica/:tipo', soloAdmin, async (req, res) => {
+    const g = require('./graficas');
+    if (!g.TIPOS_CUADRE.includes(req.params.tipo)) return res.status(404).json({ error: 'Gráfica desconocida.' });
+    const v = await cuadreListo();
+    if (!v) return res.status(503).json({ error: 'No pude leer VectorPOS.' });
+    res.type('png').send(Buffer.from(await g.dibujarCuadre(req.params.tipo, v.resumen)));
+  });
+
   // ── Ventas por año / meses (histórico exacto en PostgreSQL) ──
   app.get('/api/panel/historial', soloAdmin, async (req, res) => {
     const anio = Number(req.query.anio) || Number(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota', year: 'numeric' }));

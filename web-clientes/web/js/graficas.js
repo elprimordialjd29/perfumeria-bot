@@ -220,3 +220,63 @@ export const ventasPorMes = (filas, W) => columnas(filas.map((f) => ({ nombre: f
   'Ventas por mes', 'total del mes', W);
 
 export { pesos, pesosCorto, fechaLarga };
+
+// ── Cuadre de inventario: rojo = faltó, azul = sobró (par validado en oscuro y para daltonismo) ──
+const FALTA = '#eb6263', SOBRA = '#338ced';
+
+/** Faltantes menos sobrantes de los conteos, mes por mes (barras hacia abajo = faltó). */
+export function cuadreMeses(meses, W = 560) {
+  const H = 240, x0 = 52, x1 = W - 8, y0 = 16, y1 = H - 26, cero = (y0 + y1) / 2;
+  const svg = lienzo(W, H, 'Conteos mes por mes: faltó y sobró');
+  const tope = techo(Math.max(1, ...meses.map((m) => Math.abs(m.neto))));
+  const alto = (v) => (Math.abs(v) / tope) * (cero - y0);
+  for (const v of [tope, tope / 2, 0, -tope / 2, -tope]) {
+    const y = cero - (v / tope) * (cero - y0);
+    svg.append(s('line', { x1: x0, x2: x1, y1: y, y2: y, stroke: v === 0 ? '#48484A' : C.grilla, 'stroke-width': 1 }));
+    svg.append(texto(x0 - 6, y + 4, v === 0 ? '$0' : (v > 0 ? '+' : '−') + pesosCorto(Math.abs(v)), { 'text-anchor': 'end' }));
+  }
+  const paso = (x1 - x0) / Math.max(1, meses.length), ancho = Math.max(6, Math.min(30, paso - 6));
+  const peor = meses.reduce((a, m, i) => (m.neto > meses[a].neto ? i : a), 0);
+  meses.forEach((m, i) => {
+    const x = x0 + i * paso + (paso - ancho) / 2, a = alto(m.neto), falto = m.neto > 0;
+    svg.append(s('path', { d: barraV(x, cero - a, ancho, a), fill: falto ? FALTA : SOBRA, transform: falto ? `translate(0 ${2 * cero}) scale(1 -1)` : null }));
+    if (i % Math.ceil(meses.length / Math.max(3, Math.floor((x1 - x0) / 62))) === 0 || i === meses.length - 1) svg.append(texto(x + ancho / 2, H - 8, m.etiqueta, { 'text-anchor': 'middle' }));
+    if (i === peor && falto) svg.append(texto(x + ancho / 2, cero + a + 14, '−' + pesosCorto(m.neto), { 'text-anchor': 'middle', fill: C.tinta, 'font-weight': 600 }));
+    svg.append(zona({ x: x0 + i * paso, y: y0, width: paso, height: y1 - y0 }, m.etiqueta, (falto ? 'Faltó ' : 'Sobró ') + pesos(Math.abs(m.neto)), `Faltantes ${pesos(m.faltante)} · sobrantes ${pesos(m.sobrante)}`));
+  });
+  return svg;
+}
+
+/** Falta y sobra por tipo (esencias, envases, originales). */
+export function cuadreTipos(tipos, W = 560) {
+  const fila = 64, H = tipos.length * fila + 8, x0 = 96, ancho = W - x0 - 110;
+  const svg = lienzo(W, H, 'Falta y sobra por tipo');
+  const tope = Math.max(1, ...tipos.flatMap((t) => [t.falta, t.sobra]));
+  tipos.forEach((t, i) => {
+    const y = 6 + i * fila;
+    svg.append(texto(0, y + 26, t.tipo, { fill: C.tinta, 'font-size': 14, 'font-weight': 600 }));
+    [[t.falta, FALTA, 'Falta'], [t.sobra, SOBRA, 'Sobra']].forEach(([v, color, nombre], j) => {
+      const yy = y + j * 26, l = (v / tope) * ancho;
+      svg.append(s('path', { d: barraH(x0, yy, l, 22), fill: color }));
+      svg.append(texto(x0 + l + 8, yy + 16, pesos(v), { fill: C.tinta }));
+      svg.append(zona({ x: x0, y: yy, width: ancho + 100, height: 24 }, `${t.tipo} · ${nombre}`, pesos(v)));
+    });
+  });
+  return svg;
+}
+
+/** Los productos con más faltante, valorado al costo. */
+export function cuadreTop(top, W = 560) {
+  const fila = 30, H = top.length * fila + 4, x0 = Math.min(210, W * 0.42), ancho = W - x0 - 120;
+  const svg = lienzo(W, H, 'Lo que más falta');
+  const tope = Math.max(1, ...top.map((t) => t.valor));
+  top.forEach((t, i) => {
+    const y = 2 + i * fila, l = (t.valor / tope) * ancho;
+    const cabe = Math.floor((x0 - 10) / 7), nombre = t.nombre.length > cabe ? t.nombre.slice(0, cabe - 1) + '…' : t.nombre;
+    svg.append(texto(x0 - 8, y + 16, nombre, { 'text-anchor': 'end', fill: C.tinta }));
+    svg.append(s('path', { d: barraH(x0, y + 2, l, 20), fill: FALTA }));
+    svg.append(texto(x0 + l + 8, y + 16, pesosCorto(t.valor)));
+    svg.append(zona({ x: 0, y, width: W, height: fila }, t.nombre, pesos(t.valor), `${Math.round(t.cantidad).toLocaleString('es-CO')} ${t.unidad}${t.merma != null ? ` · ${String(t.merma).replace('.', ',')}% de lo vendido` : ''}`));
+  });
+  return svg;
+}

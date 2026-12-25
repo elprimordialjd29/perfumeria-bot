@@ -354,4 +354,74 @@ async function dibujar(tipo, metricas) {
   return aPng(fn(metricas));
 }
 
-module.exports = { dibujar, TIPOS: Object.keys(DIBUJOS), pesos, pesosCorto, _svg: DIBUJOS };
+// ── Cuadre de inventario (rojo = faltó, azul = sobró; par validado para daltonismo) ──
+const FALTA = '#ec4647', SOBRA = '#257de0';
+const pieCuadre = r => `Fuente: VectorPOS · ${r.periodo} · valores al costo`;
+
+function svgCuadreMeses(r) {
+  const area = { x: 110, y: 170, w: 850, h: 360 };
+  const vals = r.meses.map(m => -m.neto); // + sobró, − faltó
+  const tope = Math.max(1, ...vals.map(Math.abs));
+  const e = escala(tope, 3);
+  const cero = area.y + area.h / 2;
+  const alto = v => (Math.abs(v) / e.max) * (area.h / 2);
+  const paso = area.w / Math.max(1, r.meses.length);
+  const ancho = Math.min(46, paso - 6);
+  let grilla = '';
+  for (const v of e.pasos) for (const sgn of v === 0 ? [1] : [1, -1]) {
+    const y = cero - sgn * alto(v);
+    grilla += `<line x1="${area.x}" x2="${area.x + area.w}" y1="${y}" y2="${y}" stroke="${v === 0 ? C.eje : C.grilla}" stroke-width="1"/>` +
+      texto(area.x - 10, y, (sgn < 0 && v ? '−' : v ? '+' : '') + pesosCorto(v), { tam: 13, color: C.texto2, ancla: 'end', base: 'middle' });
+  }
+  const iPeor = vals.indexOf(Math.min(...vals));
+  const barras = r.meses.map((m, i) => {
+    const v = vals[i], x = area.x + i * paso + (paso - ancho) / 2, a = alto(v);
+    const barra = v >= 0 ? barraV(x, cero, ancho, a, SOBRA)
+      : `<g transform="translate(0 ${2 * cero}) scale(1 -1)">${barraV(x, cero, ancho, a, FALTA)}</g>`;
+    const etiqueta = (i === iPeor || i === r.meses.length - 1) && v
+      ? texto(x + ancho / 2, v >= 0 ? cero - a - 8 : cero + a + 18, (v < 0 ? '−' : '+') + pesosCorto(Math.abs(v)), { tam: 13, peso: 700, ancla: 'middle' }) : '';
+    return barra + etiqueta + texto(x + ancho / 2, area.y + area.h + 22, m.etiqueta, { tam: 12, color: C.texto2, ancla: 'middle' });
+  }).join('');
+  const cuerpo = leyenda(40, 140, [{ color: FALTA, etiqueta: 'Faltó (neto del mes)' }, { color: SOBRA, etiqueta: 'Sobró (neto del mes)' }]) + grilla + barras;
+  return lienzo('Conteos mes por mes', 'Faltantes menos sobrantes anotados en cada conteo', cuerpo, pieCuadre(r));
+}
+
+function svgCuadreTipos(r) {
+  const area = { x: 190, y: 175, w: 640 };
+  const tope = Math.max(1, ...r.tipos.flatMap(t => [t.falta, t.sobra]));
+  const fila = 110, alto = 30;
+  const cuerpo = leyenda(40, 140, [{ color: FALTA, etiqueta: 'Falta' }, { color: SOBRA, etiqueta: 'Sobra' }]) + r.tipos.map((t, i) => {
+    const y = area.y + i * fila;
+    const lf = (t.falta / tope) * area.w, ls = (t.sobra / tope) * area.w;
+    return texto(40, y + alto + 2, t.tipo, { tam: 18, peso: 700, base: 'middle' }) +
+      barraH(area.x, y, lf, alto, FALTA) + texto(area.x + lf + 10, y + alto / 2, pesos(t.falta), { tam: 14, base: 'middle' }) +
+      barraH(area.x, y + alto + 4, ls, alto, SOBRA) + texto(area.x + ls + 10, y + alto + 4 + alto / 2, pesos(t.sobra), { tam: 14, base: 'middle' });
+  }).join('') +
+    texto(40, 520, `Neto: ${pesos(r.cifras.neto)} faltan · ${String(r.cifras.pctNeto).replace('.', ',')}% del costo de lo vendido`, { tam: 18, peso: 700 }) +
+    texto(40, 548, `Merma de esencias: ${String(r.cifras.mermaEsencias).replace('.', ',')}% de los gramos vendidos`, { tam: 15, color: C.texto2 });
+  return lienzo('Qué falta y qué sobra por tipo', 'Hoy contra stock anterior + compras − ventas − defectuosos', cuerpo, pieCuadre(r));
+}
+
+function svgCuadreTop(r) {
+  const area = { x: 330, y: 150, w: 470 };
+  const top = r.top.slice(0, 10);
+  const tope = Math.max(1, ...top.map(t => t.valor));
+  const fila = 40, alto = 24;
+  const cuerpo = top.map((t, i) => {
+    const y = area.y + i * fila, l = (t.valor / tope) * area.w;
+    const nombre = t.nombre.length > 30 ? t.nombre.slice(0, 29) + '…' : t.nombre;
+    return texto(area.x - 12, y + alto / 2, nombre, { tam: 14, ancla: 'end', base: 'middle' }) +
+      barraH(area.x, y, l, alto, FALTA) +
+      texto(area.x + l + 10, y + alto / 2, `${pesos(t.valor)} · ${Math.round(t.cantidad).toLocaleString('es-CO')} ${t.unidad}`, { tam: 13, color: C.texto2, base: 'middle' });
+  }).join('');
+  return lienzo('Lo que más falta', 'Los 10 productos con más faltante, valorado al costo', cuerpo, pieCuadre(r));
+}
+
+const DIBUJOS_CUADRE = { meses: svgCuadreMeses, tipos: svgCuadreTipos, top: svgCuadreTop };
+async function dibujarCuadre(tipo, resumen) {
+  const fn = DIBUJOS_CUADRE[tipo];
+  if (!fn) throw new Error(`Gráfica de cuadre desconocida: ${tipo}`);
+  return aPng(fn(resumen));
+}
+
+module.exports = { dibujar, TIPOS: Object.keys(DIBUJOS), pesos, pesosCorto, _svg: DIBUJOS, dibujarCuadre, TIPOS_CUADRE: Object.keys(DIBUJOS_CUADRE), _svgCuadre: DIBUJOS_CUADRE };

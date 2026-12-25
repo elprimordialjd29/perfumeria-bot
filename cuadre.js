@@ -311,6 +311,31 @@ function textoHistoria(h, { hasta, corto = false }) {
   return t;
 }
 
+/** Todo el cuadre en datos simples, para gráficas, la página web y el Excel. */
+function resumenCuadre(h, b, { hasta }) {
+  const neto = b.totalFalta - b.totalSobra;
+  const corregir = [
+    ...h.raros.map(x => ({ tipo: 'Valor imposible', producto: x.nombre, fecha: x.fecha, detalle: `Faltante de ${fp(x.cantidad)} ${x.unidad} valorado en $${fp(x.valor)}; a su costo normal serían $${fp(x.valorReal)}. No se sumó.` })),
+    ...h.conteosNegativos.map(x => ({ tipo: 'Conteo en negativo', producto: x.nombre, fecha: x.fecha, detalle: `Se digitó ${fp(x.cantidad)} ${x.unidad}.` })),
+    ...h.noCuadran.map(x => ({ tipo: 'Saldo no cuadra', producto: x.nombre, fecha: '', detalle: `Desde su último conteo debería haber ${fp(x.esperado)} ${x.unidad} y VectorPOS dice ${fp(x.saldoHoy)}.` })),
+    ...h.ventasSinInventario.map(x => ({ tipo: 'Se vende sin inventario', producto: x.nombre, fecha: '', detalle: `${fp(x.cantidad)} vendidos que no descuentan nada del inventario.` })),
+  ];
+  return {
+    periodo: `${h.desde} → ${hasta}`, desde: h.desde, hasta,
+    cifras: {
+      stockAnterior: h.valorAnterior, compras: h.valorCompras, costoVendido: h.costoVendido,
+      falta: b.totalFalta, sobra: b.totalSobra, neto, pctNeto: h.costoVendido ? Math.round((neto / h.costoVendido) * 1000) / 10 : 0,
+      mermaEsencias: b.mermaTotal, anotadoFalta: h.totalFaltante, anotadoSobra: h.totalSobrante,
+    },
+    meses: h.porMes.map(x => ({ mes: x.mes, etiqueta: `${MESES[+x.mes.slice(5, 7) - 1]} ${x.mes.slice(2, 4)}`, faltante: x.faltante, sobrante: x.sobrante, neto: x.faltante - x.sobrante })),
+    tipos: [['esencias', 'Esencias'], ['envases', 'Envases'], ['originales', 'Originales']].map(([k, n]) => ({ tipo: n, falta: b.porTipo[k].falta, sobra: b.porTipo[k].sobra })),
+    top: b.productos.filter(p => p.valorAjuste < 0 && !h.raros.some(x => x.nombre === p.nombre)).sort((x, y) => x.valorAjuste - y.valorAjuste).slice(0, 10)
+      .map(p => ({ nombre: p.nombre, cantidad: Math.round(-p.ajuste * 10) / 10, unidad: p.unidad, valor: -p.valorAjuste, vendido: p.vendido, merma: p.merma })),
+    productosCuadran: b.cuadran, productosTotal: b.productos.length, sinConteo: h.sinConteo,
+    corregir,
+  };
+}
+
 /** ¿Pide cuadrar ventas, compras e inventario? (el cuadre de caja va por otro lado) */
 function esPreguntaCuadre(t) {
   const x = String(t || '').toLowerCase();
@@ -318,4 +343,4 @@ function esPreguntaCuadre(t) {
   return /\bcuadr(e|a|an|en|ar)\b/.test(x) || /diferencias?\b.*(compras?|inventario|ventas?)/.test(x);
 }
 
-module.exports = { armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, esPreguntaCuadre };
+module.exports = { armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, resumenCuadre, esPreguntaCuadre };

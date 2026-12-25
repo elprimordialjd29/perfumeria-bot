@@ -33,6 +33,7 @@ function textoDe(r) {
   if (r == null) return '';
   if (typeof r === 'string') return r;
   if (r.tipo === 'mensajes') return r.partes.join('\n');
+  if (r.tipo === 'paquete') return `[${r.fotos?.length || 0} gráfica(s) + Excel] ${r.texto || ''}`;
   if (r.tipo === 'fotos') return `[${r.fotos?.length || 0} gráfica(s)] ${r.texto || ''} ${(r.fotos || []).map(f => f.caption || '').join(' | ')}`;
   if (r.tipo === 'menu_redes') return r.texto || '';
   if (r.tipo === 'archivo') return `[archivo ${r.nombre}]`;

@@ -117,10 +117,24 @@ async function validacionDesdeInicio() {
   const { armarHistoria, textoHistoria } = require('./cuadre');
   const h = armarHistoria(datos);
   const b = require('./cuadre').balanceProductos(datos);
-  const valor = { h, b, texto: textoHistoria(h, { hasta, corto: true }) + `\n━━━━━━━━━━━━━━━━━━\n` + require('./cuadre').textoBalance(b), filas: { movimientos: datos.movimientos.length, ventas: datos.ventasProducto.length, saldos: datos.saldos.length } };
+  const resumen = require('./cuadre').resumenCuadre(h, b, { hasta });
+  const valor = { h, b, resumen, texto: textoHistoria(h, { hasta, corto: true }) + `\n━━━━━━━━━━━━━━━━━━\n` + require('./cuadre').textoBalance(b), filas: { movimientos: datos.movimientos.length, ventas: datos.ventasProducto.length, saldos: datos.saldos.length } };
   _historia = { at: Date.now(), valor };
   return valor;
 }
 
-module.exports = { leerCuadre, cuadreDelMes, leerHistoria, validacionDesdeInicio };
+/** Informe completo para Telegram: texto, tres gráficas y el Excel. */
+async function paqueteCuadre() {
+  const v = await validacionDesdeInicio();
+  const g = require('./graficas');
+  const fotos = [];
+  for (const t of g.TIPOS_CUADRE) fotos.push({ buffer: await g.dibujarCuadre(t, v.resumen), caption: '' });
+  const excel = await require('./cuadre-excel').excelCuadre(v.resumen, v.b);
+  return {
+    tipo: 'paquete', texto: v.texto, fotos,
+    documento: { buffer: excel, nombre: `cuadre-salma-${v.resumen.hasta}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', caption: '📊 Cuadre en Excel: resumen, producto por producto, esencias, envases, mes por mes, defectuosos y lo que hay que corregir.' },
+  };
+}
+
+module.exports = { leerCuadre, cuadreDelMes, leerHistoria, validacionDesdeInicio, paqueteCuadre };
 

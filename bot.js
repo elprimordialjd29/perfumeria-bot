@@ -346,7 +346,17 @@ async function enviarRespuesta(chatId, texto, respuesta) {
           { filename: 'grafica.png', contentType: 'image/png' }));
     }
     if (respuesta.texto) await enviarMensaje(chatId, respuesta.texto);
-  } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
+  } else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'paquete') {
+    // Informe + gráficas + archivo (p. ej. el cuadre de inventario)
+    await enviarMensaje(chatId, respuesta.texto);
+    for (const f of respuesta.fotos || []) {
+      await bot.sendPhoto(chatId, f.buffer, f.caption ? { caption: f.caption } : {}, { filename: 'grafica.png', contentType: 'image/png' }).catch(e => console.error('Foto:', e.message));
+    }
+    if (respuesta.documento) {
+      const d = respuesta.documento;
+      await bot.sendDocument(chatId, d.buffer, { caption: d.caption }, { filename: d.nombre, contentType: d.contentType }).catch(e => console.error('Documento:', e.message));
+    }
+} else if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'mensajes') {
     for (const parte of respuesta.partes) {
       await enviarMensaje(chatId, parte);
     }

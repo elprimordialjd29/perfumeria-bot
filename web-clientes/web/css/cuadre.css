@@ -1,0 +1,21 @@
+/* Pestaña Cuadre: mismas tarjetas y tonos que Reportes */
+.cuadre .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cuadre .kpi-destacado { box-shadow: inset 0 0 0 1px var(--acento); }
+.cuadre .kpi-destacado .kpi-valor { color: var(--acento); }
+.cuadre .periodo { grid-template-columns: 1fr; }
+.cuadre .periodo input[type="search"] { width: 100%; }
+.tabla-cuadre { overflow-x: auto; background: var(--superficie); border-radius: var(--radio); }
+.tabla-cuadre table { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.tabla-cuadre th, .tabla-cuadre td { padding: .55rem .7rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--linea); }
+.tabla-cuadre thead th { color: var(--suave); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; position: sticky; top: 0; background: var(--superficie); }
+.tabla-cuadre tbody th { text-align: left; font-weight: 500; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
+.tabla-cuadre tbody th small { color: var(--suave); font-weight: 400; }
+.tabla-cuadre .neg { color: #FF6961; }
+.tabla-cuadre .pos { color: #64B5FF; }
+.tabla-cuadre .grafica-nota { padding: .6rem .7rem; }
+.fila-corregir { display: grid; gap: .15rem; justify-content: start; }
+.fila-corregir span { color: var(--suave); font-size: .88rem; }
+.cuadre .panel-seccion > *, .cuadre .graficas > * { min-width: 0; }
+.tabla-cuadre thead th:first-child { text-align: left; }
+@media (min-width: 900px) { .cuadre .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.cuadre .graficas { grid-template-columns: minmax(0, 1fr) !important; }
