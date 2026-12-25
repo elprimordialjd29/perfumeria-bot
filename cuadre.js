@@ -191,51 +191,61 @@ function balanceProductos({ movimientos = [], saldos = [], mermaMax = 3 }) {
   const productos = [], bajas = [];
   for (const [cod, ms] of porCodigo) {
     const regs = ms.filter(f => /registro inventario/i.test(f.concepto));
-    const antes = regs.filter(f => f.fecha < desde);
-    const inicioMov = antes.at(-1) || regs[0] || null;
+    const inicioMov = regs.filter(f => f.fecha < desde).at(-1) || regs[0] || null;
     const marca = inicioMov ? inicioMov.fecha + inicioMov.hora : '';
-    const p = { nombre: ms[0].nombre, unidad: unidadDe(c(saldo.get(cod), 3)), inicio: inicioMov ? inicioMov.cantidad : 0, compras: 0, vendido: 0, bajas: 0, perdida: 0, otros: 0, valorPerdida: 0 };
+    const p = { nombre: ms[0].nombre, unidad: unidadDe(c(saldo.get(cod), 3)), inicio: inicioMov ? inicioMov.cantidad : 0, compras: 0, vendido: 0, bajas: 0, perdida: 0, otros: 0 };
     for (const f of ms) {
-      const t = f.fecha + f.hora;
-      if (inicioMov && t <= marca) continue; // antes del inicio, o la carga misma
+      if (inicioMov && f.fecha + f.hora <= marca) continue; // antes del inicio, o la carga misma
       const k = f.concepto;
       if (/registro inventario/i.test(k)) continue;
       if (/^compra$/i.test(k)) p.compras += f.cantidad;
       else if (/vendido/i.test(k)) p.vendido -= f.cantidad;
       else if (/de baja/i.test(k)) { p.bajas -= f.cantidad; bajas.push({ nombre: f.nombre, cantidad: -f.cantidad, unidad: p.unidad, fecha: f.fecha, valor: Math.round(Math.abs(f.costo)) }); }
-      else if (/faltante/i.test(k)) { p.perdida += f.cantidad; p.valorPerdida += f.costo; }
-      else if (/sobrante/i.test(k)) { p.perdida -= f.cantidad; p.valorPerdida -= f.costo; }
+      else if (/faltante/i.test(k)) p.perdida += f.cantidad;
+      else if (/sobrante/i.test(k)) p.perdida -= f.cantidad;
       else p.otros += f.cantidad;
     }
     for (const x of ['compras', 'vendido', 'bajas', 'perdida', 'otros']) p[x] = r1(p[x]);
+    // Costo normal por unidad (mediana baja de compras y conteos: un precio raro no la mueve)
+    const us = ms.map(f => (/^compra$/i.test(f.concepto) ? f.costo : /registro inventario/i.test(f.concepto) && f.cantidad > 0 ? f.costo / f.cantidad : 0)).filter(u => u > 0).sort((a, b) => a - b);
+    p.costoUnidad = us.length ? us[Math.floor((us.length - 1) / 2)] : 0;
     p.hoy = numeroCO(saldo.get(cod)[6]);
+    // Lo que hay hoy contra lo que debería haber sin contar los conteos: no depende del orden de las filas
+    p.ajuste = r1(p.hoy - (p.inicio + p.compras - p.vendido - p.bajas + p.otros));
+    p.valorAjuste = Math.round(p.ajuste * p.costoUnidad);
     p.esperado = r1(p.inicio + p.compras - p.vendido - p.bajas - p.perdida + p.otros);
-    p.cuadra = Math.abs(p.esperado - p.hoy) < 0.5;
-    p.valorPerdida = Math.round(p.valorPerdida);
-    p.merma = p.unidad === 'gr' && p.vendido > 0 ? Math.round((p.perdida / p.vendido) * 1000) / 10 : null;
+    p.oculto = r1(p.hoy - p.esperado); // cambios de saldo en conteos que no anotaron faltante ni sobrante
+    p.cuadra = Math.abs(p.oculto) < 0.5;
+    p.merma = p.unidad === 'gr' && p.vendido > 0 ? Math.round((Math.max(0, -p.ajuste) / p.vendido) * 1000) / 10 : null;
     productos.push(p);
   }
+  const falta = p => ({ ...p, perdida: r1(-p.ajuste), valorPerdida: -p.valorAjuste });
   const esencias = productos.filter(p => p.unidad === 'gr' && p.vendido > 0);
   const normales = esencias.filter(p => p.merma <= mermaMax);
+  const gr = esencias.reduce((t, p) => t + p.vendido, 0);
   return {
     desde, mermaMax, productos,
     cuadran: productos.filter(p => p.cuadra).length,
     noCuadran: productos.filter(p => !p.cuadra),
-    mermaAlta: esencias.filter(p => p.merma > mermaMax).sort((a, b) => b.valorPerdida - a.valorPerdida),
-    mermaNormal: { productos: normales.length, gramos: r1(normales.reduce((t, p) => t + Math.max(0, p.perdida), 0)), vendidos: r1(normales.reduce((t, p) => t + p.vendido, 0)) },
-    mermaTotal: esencias.length ? Math.round((esencias.reduce((t, p) => t + p.perdida, 0) / esencias.reduce((t, p) => t + p.vendido, 0)) * 1000) / 10 : 0,
-    unidadesFaltantes: productos.filter(p => p.unidad === 'uds' && p.perdida > 0).sort((a, b) => b.valorPerdida - a.valorPerdida),
+    sinRegistrar: productos.filter(p => !p.cuadra).sort((a, b) => Math.abs(b.oculto * b.costoUnidad) - Math.abs(a.oculto * a.costoUnidad)),
+    totalFalta: -productos.filter(p => p.valorAjuste < 0).reduce((t, p) => t + p.valorAjuste, 0),
+    totalSobra: productos.filter(p => p.valorAjuste > 0).reduce((t, p) => t + p.valorAjuste, 0),
+    mermaAlta: esencias.filter(p => p.merma > mermaMax).map(falta).sort((a, b) => b.valorPerdida - a.valorPerdida),
+    mermaNormal: { productos: normales.length, gramos: r1(normales.reduce((t, p) => t + Math.max(0, -p.ajuste), 0)), vendidos: r1(normales.reduce((t, p) => t + p.vendido, 0)) },
+    mermaTotal: gr ? Math.round((esencias.reduce((t, p) => t + Math.max(0, -p.ajuste), 0) / gr) * 1000) / 10 : 0,
+    sobranEsencias: esencias.filter(p => p.ajuste > 0).length,
+    unidadesFaltantes: productos.filter(p => p.unidad === 'uds' && p.ajuste < 0).map(falta).sort((a, b) => b.valorPerdida - a.valorPerdida),
     bajas,
   };
 }
 
 function textoBalance(b) {
   const pct = n => String(n).replace('.', ',');
-  let t = `⚖️ *PRODUCTO POR PRODUCTO* (inicio + compras − ventas − defectuosos − faltantes = hoy)\n`;
-  t += b.noCuadran.length ? `⚠️ ${b.cuadran} de ${b.productos.length} productos cuadran. No cuadran:\n` + b.noCuadran.slice(0, 8).map(p => `• ${p.nombre}: debería haber ${fp(p.esperado)} ${p.unidad} y hay ${fp(p.hoy)}`).join('\n') + '\n'
-    : `✅ ${b.cuadran} de ${b.productos.length} productos cuadran exacto.\n`;
+  const neto = b.totalFalta - b.totalSobra;
+  let t = `⚖️ *PRODUCTO POR PRODUCTO*\n_hoy contra stock anterior + compras − ventas − defectuosos_\n`;
+  t += `🔴 Falta: *$${fp(b.totalFalta)}* · 🟢 Sobra: *$${fp(b.totalSobra)}* · 📉 Neto: *$${fp(neto)}*\n`;
   t += `\n💧 *Merma de esencias:* ${pct(b.mermaTotal)}% de los gramos vendidos\n`;
-  t += `🟢 ${b.mermaNormal.productos} esencias con merma normal (hasta ${b.mermaMax}%)\n`;
+  t += `🟢 ${b.mermaNormal.productos} esencias con merma normal (hasta ${b.mermaMax}%)` + (b.sobranEsencias ? ` · ${b.sobranEsencias} tienen más de lo esperado` : '') + `\n`;
   if (b.mermaAlta.length) {
     t += `🔴 *${b.mermaAlta.length} esencias con merma alta:*\n`;
     b.mermaAlta.slice(0, 12).forEach((p, i) => { t += `${i + 1}. *${p.nombre}* — ${fp(p.perdida)} gr de ${fp(p.vendido)} vendidos (${pct(p.merma)}%) · $${fp(p.valorPerdida)}\n`; });
@@ -249,6 +259,9 @@ function textoBalance(b) {
     for (const x of b.bajas) { const y = tot.get(x.nombre) || { ...x, cantidad: 0, valor: 0 }; y.cantidad += x.cantidad; y.valor += x.valor; tot.set(x.nombre, y); }
     t += `\n🗑️ *Defectuosos dados de baja:* ` + [...tot.values()].map(x => `${x.nombre}: ${fp(x.cantidad)} ${x.unidad}`).join(' · ') + ` · $${fp([...tot.values()].reduce((s, x) => s + x.valor, 0))}\n`;
   }
+  t += `\n🧾 *Conteos que cambiaron el saldo sin anotar la diferencia:* ${b.cuadran} de ${b.productos.length} productos están limpios.\n`;
+  b.sinRegistrar.slice(0, 10).forEach(p => { t += `• ${p.nombre}: ${p.oculto > 0 ? '+' : ''}${fp(p.oculto)} ${p.unidad}\n`; });
+  if (b.sinRegistrar.length > 10) t += `_…y ${b.sinRegistrar.length - 10} más_\n`;
   return t;
 }
 
