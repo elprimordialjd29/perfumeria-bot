@@ -33,3 +33,19 @@ test('gastos: lee cada fila por el nombre de su columna', () => {
   ]);
   assert.deepEqual(d, [{ concepto: 'NOMINA', valor: 60000, detalle: 'NOMINA', proveedor: 'MOISES DE ALBA', documento: '1043666681', medioPago: 'Efectivo', fecha: '2026-12-04' }]);
 });
+
+test('mapaCategorias: nombre limpio (sin el HTML que trae VectorPOS) → categoría', () => {
+  const { mapaCategorias } = require('../lectura-pos');
+  const catalogo = [
+    { Nombre: "212 VIP BLACK<span class='d-none'>null</span>", Categoria: 'ESENCIAS M', Medida: 'Gramos' },
+    { Nombre: 'ENVASE SINGLER COLOR 30ML', Categoria: 'ENVASE' },
+    { Nombre: 'Yara Candy Original', Categoria: 'ORIGINALES' },
+    { Nombre: 'SIN CATEGORIA', Categoria: '' },
+  ];
+  assert.deepEqual(mapaCategorias(catalogo), {
+    '212 vip black': 'ESENCIAS M',
+    'envase singler color 30ml': 'ENVASE',
+    'yara candy original': 'ORIGINALES',
+  });
+  assert.deepEqual(mapaCategorias(null), {});
+});

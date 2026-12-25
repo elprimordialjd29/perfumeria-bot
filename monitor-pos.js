@@ -1480,28 +1480,20 @@ function _inferirCategoria(nombre, medida = '') {
  * Usado para cruzar productos vendidos con su categoría real (ESENCIAS M/F/U, etc.)
  */
 // Las categorías casi no cambian: el mapa se guarda 1 hora para no abrir el navegador cada vez.
-let _mapaCategCache = null;   // { at, mapa }
+let _mapaCategCache = null;   // { at, mapa } — lo llena la lectura del inventario (que sí trae el catálogo)
+const MAPA_CATEG_MS = 12 * 3600_000; // las categorías casi nunca cambian
+/** { 'nombre en minúscula': 'CATEGORÍA' } de todo el catálogo de VectorPOS */
 async function obtenerCategoriaProductos() {
-  if (_mapaCategCache && Date.now() - _mapaCategCache.at < 3600_000) return _mapaCategCache.mapa;
-  const mapa = await _leerMapaCategorias();
-  if (Object.keys(mapa).length) _mapaCategCache = { at: Date.now(), mapa };
-  return mapa;
+  if (_mapaCategCache && Date.now() - _mapaCategCache.at < MAPA_CATEG_MS) return _mapaCategCache.mapa;
+  await consultarTodoInventario({ fresco: true }).catch(() => null);
+  return _mapaCategCache?.mapa || {};
 }
-
-async function _leerMapaCategorias() {
-  const catalogo = await _obtenerCatalogoProductos();
-  const mapa = {};
-  if (catalogo) {
-    catalogo.forEach(p => {
-      const nombre = (p.Nombre || p.nombre || p.NOMBRE || '').trim();
-      if (!nombre) return;
-      const key = nombre.toLowerCase();
-      const cat = p.Categoria || p.categoria || p.Categoría || p.CATEGORIA || '';
-      if (cat) mapa[key] = cat.toUpperCase().trim();
-    });
+function _guardarMapaCategorias(catalogo) {
+  const mapa = require('./lectura-pos').mapaCategorias(catalogo);
+  if (Object.keys(mapa).length) {
+    _mapaCategCache = { at: Date.now(), mapa };
     console.log(`🗂️  Mapa categorías: ${Object.keys(mapa).length} productos`);
   }
-  return mapa;
 }
 
 /** Retorna TODOS los productos del inventario cruzando saldos + catálogo */
@@ -1548,6 +1540,7 @@ async function _leerInventarioCompleto() {
   // Usar catálogo capturado en la misma sesión; solo abrir 2º browser si falló
   const catalogo = _ultimoCatalogoCapturado || await _obtenerCatalogoProductos();
   _ultimoCatalogoCapturado = null; // resetear tras uso
+  _guardarMapaCategorias(catalogo);
 
   // Filtrar productos de servicio (no son inventario físico)
   const esServicio = n => {
@@ -1562,7 +1555,7 @@ async function _leerInventarioCompleto() {
   // Construir mapa de catálogo por nombre normalizado
   // NOTA: Los nombres del catálogo pueden traer HTML embebido (e.g. "<span class='d-none'>")
   // → strip HTML antes de usar como clave para que el lookup funcione correctamente
-  const _stripHtml = s => s.replace(/<[^>]*>/g, '').trim();
+  const _stripHtml = require('./lectura-pos').limpiarNombre;
 
   const mapacat = {};
   if (catalogo) {

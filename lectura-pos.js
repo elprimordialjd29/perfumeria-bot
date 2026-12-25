@@ -74,4 +74,22 @@ function filasGastos(filas) {
   return gastos;
 }
 
-module.exports = { parsearMonto, filasVentasGenerales, filasVentasProducto, filasGastos };
+/**
+ * Catálogo de productos de VectorPOS → { 'nombre en minúscula': 'CATEGORÍA' }.
+ * Los nombres del catálogo traen HTML pegado («NOMBRE<span class='d-none'>null</span>»): se quita.
+ */
+const limpiarNombre = (s) => String(s || '')
+  .replace(/<(\w+)[^>]*class=['"][^'"]*d-none[^'"]*['"][^>]*>[\s\S]*?<\/\1>/gi, '') // lo oculto, con su texto
+  .replace(/<[^>]*>/g, '').trim();
+
+function mapaCategorias(catalogo) {
+  const mapa = {};
+  for (const p of catalogo || []) {
+    const nombre = limpiarNombre(p.Nombre || p.nombre || p.NOMBRE);
+    const cat = String(p.Categoria || p.categoria || p['Categoría'] || p.CATEGORIA || '').toUpperCase().trim();
+    if (nombre && cat) mapa[nombre.toLowerCase()] = cat;
+  }
+  return mapa;
+}
+
+module.exports = { parsearMonto, filasVentasGenerales, filasVentasProducto, filasGastos, mapaCategorias, limpiarNombre };

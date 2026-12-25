@@ -74,3 +74,23 @@ test('«adicional gramo» son gramos de esencia; splash y aerosol son originales
   ], [{ nombre: 'SPLASH VICTORIA', categoria: 'SPLASH' }]);
   assert.deepEqual(g.map(x => [x.tipo, x.cantidad, x.unidad]), [['Originales', 1, 'uds'], ['Recargas y preparaciones', 1, 'uds'], ['Esencias', 5, 'gr']]);
 });
+
+test('con el catálogo real de VectorPOS (nombres con HTML) los envases van en uds y las esencias en gr', () => {
+  const { mapaCategorias } = require('../lectura-pos');
+  const { agruparPorTipo, textoPorTipo } = require('../ventas-tipo');
+  const mapa = mapaCategorias([
+    { Nombre: "212 VIP BLACK<span class='d-none'>null</span>", Categoria: 'ESENCIAS M' },
+    { Nombre: "ENVASE SINGLER COLOR 30ML<span class='d-none'>null</span>", Categoria: 'ENVASE' },
+    { Nombre: "YARA CANDY ORIGINAL<span class='d-none'>null</span>", Categoria: 'ORIGINALES' },
+  ]);
+  const inv = Object.entries(mapa).map(([nombre, categoria]) => ({ nombre, categoria }));
+  const txt = textoPorTipo(agruparPorTipo([
+    { nombre: 'ENVASE SINGLER COLOR 30ML', cantidad: 21, valor: 217400 },
+    { nombre: 'YARA CANDY ORIGINAL', cantidad: 1, valor: 200000 },
+    { nombre: '212 VIP BLACK', cantidad: 15, valor: 5250 },
+  ], inv));
+  assert.match(txt, /ENVASE SINGLER COLOR 30ML\* — 21 uds/);
+  assert.match(txt, /212 VIP BLACK\* — 15 gr/);
+  assert.match(txt, /YARA CANDY ORIGINAL\* — 1 ud/);
+  assert.doesNotMatch(txt, /Otros/);
+});
