@@ -164,6 +164,9 @@ test('pérdida producto por producto: envases y esencias con cantidad, costo y v
   assert.match(t, /Sobra: \*\$10\.500/);
   assert.match(t, /Pérdida neta: \$246\.150/);
   assert.match(t, /YARA — \+30 gr = \$10\.500/);
+  // neto por tipo: esencias 48.650 − 10.500 = 38.150 · envases 58.000 · originales 150.000
+  assert.match(t, /💧 Esencias: falta \$48\.650 − sobra \$10\.500 = \*pierdes \$38\.150\*/);
+  assert.match(t, /🧴 Envases: falta \$58\.000 − sobra \$0 = \*pierdes \$58\.000\*/);
   assert.ok(t.indexOf('SINGLER') < t.indexOf('TAPA PLANA'), 'de mayor a menor');
 });
 

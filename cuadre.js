@@ -321,6 +321,11 @@ function textoPerdidaDetalle({ titulo, subtitulo = '', desde, items }) {
   const falta = suma(faltan), sobra = suma(sobran);
   let t = `📉 *${titulo}*\n_desde ${desde}${subtitulo ? ` · ${subtitulo}` : ''} · valorado al costo_\n\n`;
   t += `🔴 Falta: *$${fp(falta)}* · 🟢 Sobra: *$${fp(sobra)}*\n📉 *Pérdida neta: $${fp(falta - sobra)}*\n`;
+  t += `\n*Neto por tipo:*\n`;
+  for (const [k, nombre] of [['esencias', '💧 Esencias'], ['envases', '🧴 Envases'], ['originales', '🎁 Originales']]) {
+    const f = suma(faltan.filter(p => tipo(p) === k)), so = suma(sobran.filter(p => tipo(p) === k));
+    if (f || so) t += `${nombre}: falta $${fp(f)} − sobra $${fp(so)} = *${f >= so ? `pierdes $${fp(f - so)}` : `sobran $${fp(so - f)}`}*\n`;
+  }
   for (const [k, nombre] of [['envases', '🧴 *ENVASES*'], ['esencias', '💧 *ESENCIAS*'], ['originales', '🎁 *ORIGINALES*']]) {
     const l = faltan.filter(p => tipo(p) === k);
     if (!l.length) continue;
