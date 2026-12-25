@@ -57,7 +57,9 @@ function cuentaDe(d, mes) {
 /** Cuentas de todos los meses desde la primera venta hasta hoy. */
 async function cuentas(opciones) {
   const d = await leerDatos(opciones);
-  return { d, lista: mesesEntre(PRIMER_MES, d.hoy.slice(0, 7)).map(m => cuentaDe(d, m)) };
+  const lista = mesesEntre(PRIMER_MES, d.hoy.slice(0, 7)).map(m => cuentaDe(d, m));
+  for (const c of lista) c.consejos = cm.consejosFinancieros(c, lista.filter(x => x.mes < c.mes));
+  return { d, lista };
 }
 
 async function pendientes(opciones) {

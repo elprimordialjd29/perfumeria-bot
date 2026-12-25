@@ -75,7 +75,7 @@ function seccionMes(h, d, cont) {
     const c = d.lista.find((x) => x.mes === mes);
     const g = c.gastos;
     const bolsillo = d.lista.filter((x) => x.mes <= c.mes).reduce((t, x) => t + (x.plataTuya || 0), 0);
-    zona.replaceChildren(
+    zona.replaceChildren(...[
       h('div', { class: 'kpis' },
         kpi(h, 'Resultado real', pesos(c.resultadoReal), c.resultadoReal >= 0 ? `quedó${c.cerrado ? '' : ' hasta hoy'}` : `se perdió${c.cerrado ? '' : ' hasta hoy'}`, `kpi-destacado ${c.resultadoReal < 0 ? 'negativo' : 'positivo'}`),
         kpi(h, 'Ventas', pesos(c.ventas), c.cerrado ? `${c.diasMes} días` : `al día ${c.dias} · cierra en ≈ ${pesos(c.proyeccionVentas)}`),
@@ -103,8 +103,11 @@ function seccionMes(h, d, cont) {
       (c.deTuBolsillo || []).length ? h('div', { class: 'filas' },
         ...c.deTuBolsillo.map((b) => fila(h, `${b.quien} — ${b.concepto}${b.tipo === 'compra' ? ' · mercancía, queda en inventario' : ''}`, pesos(b.valor))),
         fila(h, 'Plata tuya este mes', pesos(c.plataTuya), 'fila-total')) : null,
+      (c.consejos || []).length ? h('section', { class: 'consejos' },
+        h('h2', { class: 'subtitulo' }, 'Lo que te recomiendo'),
+        h('ol', { class: 'lista-consejos' }, c.consejos.map((x) => h('li', { class: `consejo consejo-${x.clave}` }, x.texto)))) : null,
       c.avisos.length ? h('div', { class: 'filas' }, c.avisos.map((a) => h('div', { class: 'fila fila-corregir' }, h('span', {}, a)))) : null,
-    );
+    ].filter(Boolean));
   }
   pintar();
   return h('div', { class: 'panel-seccion' },
@@ -118,17 +121,23 @@ function seccionMes(h, d, cont) {
 function seccionFalta(h, d) {
   const p = d.pendientes;
   const total = p.grupos.reduce((t, g) => t + g.items.length, 0);
-  return h('div', { class: 'panel-seccion' },
-    h('p', { class: 'grafica-nota' }, total ? `Hay ${total} cosas por arreglar para que las cuentas queden exactas. Empieza por arriba.` : '✅ Todo está al día.'),
+  const CORTO = { pagos: 'Pagos', corregir: 'Corregir en VectorPOS', contar: 'Por contar', merma: 'Merma alta' };
+  const DETALLE = { pagos: 'sin anotar o de más', corregir: 'errores de registro', contar: 'productos sin contar', merma: 'esencias que se pierden' };
+  const partir = (t) => { const m = String(t).match(/^(.+?)(?::\s| — )(.*)$/); return m ? [m[1], m[2]] : ['', t]; };
+  return h('div', { class: 'panel-seccion falta' },
+    h('div', { class: 'kpis kpis-4' }, p.grupos.map((g) => h('a', { href: `#falta-${g.clave}`, class: `kpi kpi-enlace ${g.items.length ? 'kpi-alerta' : ''}`, onclick: (ev) => { ev.preventDefault(); document.getElementById(`falta-${g.clave}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+      h('span', { class: 'kpi-titulo' }, CORTO[g.clave] || g.titulo), h('span', { class: 'kpi-valor' }, String(g.items.length)),
+      h('span', { class: 'kpi-detalle' }, g.total ? pesos(g.total) : DETALLE[g.clave] || '')))),
+    h('p', { class: 'grafica-nota' }, total ? `Hay ${total} cosas por arreglar para que las cuentas queden exactas. Empieza por los pagos.` : 'Todo está al día.'),
     p.grupos.map((g) => {
       const lista = h('div', { class: 'filas' });
       const pintar = (n) => {
-        lista.replaceChildren(...(g.items.length ? g.items.slice(0, n).map((i) => h('div', { class: 'fila fila-corregir' }, h('span', {}, i.texto))) : [h('div', { class: 'fila' }, h('span', {}, '✅ Nada pendiente'))]));
+        lista.replaceChildren(...(g.items.length ? g.items.slice(0, n).map((i) => { const [a, b] = partir(i.texto); return h('div', { class: 'fila fila-falta' }, h('span', {}, a ? h('strong', {}, a) : null, a ? ' · ' : '', b)); }) : [h('div', { class: 'fila' }, h('span', {}, 'Nada pendiente'))]));
         if (g.items.length > n) lista.append(h('button', { class: 'enlace mas', type: 'button', onclick: () => pintar(g.items.length) }, `Ver los ${g.items.length - n} que faltan`));
       };
       pintar(8);
-      return h('section', { class: 'grupo-falta' },
-        h('h2', { class: 'subtitulo' }, `${g.icono} ${g.titulo}`, g.total ? h('span', { class: 'total-grupo' }, ` · ${pesos(g.total)}`) : null),
+      return h('section', { class: 'grupo-falta', id: `falta-${g.clave}` },
+        h('h2', { class: 'subtitulo' }, g.titulo, g.total ? h('span', { class: 'total-grupo' }, ` · ${pesos(g.total)}`) : null),
         lista);
     }));
 }

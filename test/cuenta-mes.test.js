@@ -269,3 +269,31 @@ test('total de plata tuya desde el inicio', () => {
   assert.equal(t.gastos, 520000 + 1000000);
   assert.equal(t.compras, 2215320);
 });
+
+test('asesor: recomendaciones ordenadas por plata, con cifras concretas', () => {
+  const { consejosFinancieros } = require('../cuenta-mes');
+  const prev = ['2026-09', '2026-10', '2026-11'].map(mes => armarCuentaMes({ mes, hoy: '2026-12-25', ventas: 4000000, costoVendido: 1400000, gastos: [G(`${mes}-15`, 'ARRENDAMIENTO', 627000), G(`${mes}-15`, 'NOMINA', 1000000, 'MICHELL')] }));
+  const dic = armarCuentaMes({
+    mes: '2026-12', hoy: '2026-12-25', ventas: 4000000, costoVendido: 1720000, faltanteNeto: 575157, diasMoises: 13,
+    gastos: [G('2026-12-15', 'ARRENDAMIENTO', 1474000), G('2026-12-15', 'NOMINA', 600000, 'MOISES')],
+    aportes: [{ mes: '2026-12', quien: 'Michell', concepto: 'Aguinaldo', valor: 500000, tipo: 'gasto' }],
+  });
+  const k = consejosFinancieros(dic, prev);
+  assert.ok(k.length >= 4 && k.length <= 5);
+  const claves = k.map(x => x.clave);
+  for (const c of ['equilibrio', 'arriendo', 'faltantes', 'margen', 'bolsillo']) assert.ok(claves.includes(c), c);
+  for (let i = 1; i < k.length; i++) assert.ok(k[i - 1].impacto >= k[i].impacto);
+  const eq = k.find(x => x.clave === 'equilibrio');
+  assert.match(eq.texto, /por día/);
+  const arr = k.find(x => x.clave === 'arriendo');
+  assert.match(arr.texto, /\d+%/);
+  assert.match(arr.texto, /segundo local/);
+  const mg = k.find(x => x.clave === 'margen');
+  assert.match(mg.texto, /65%.*57%|bajó/);
+  // un mes sano no inventa problemas
+  const sano = armarCuentaMes({ mes: '2026-05', hoy: '2026-12-25', ventas: 9000000, costoVendido: 3000000, gastos: [G('2026-05-15', 'ARRENDAMIENTO', 627000), G('2026-05-15', 'NOMINA', 1000000, 'MICHELL')] });
+  const ks = consejosFinancieros(sano, []);
+  assert.ok(ks.every(x => x.clave !== 'equilibrio' && x.clave !== 'faltantes'));
+  assert.ok(ks.some(x => x.clave === 'bien'));
+  assert.match(textoCuentaMes({ ...dic, consejos: k }), /Lo que te recomiendo/);
+});

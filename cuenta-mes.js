@@ -127,6 +127,7 @@ function textoCuentaMes(c) {
       : `Al ritmo de hoy el mes cierra en $${fp(c.proyeccionVentas)}: ${c.proyeccionVentas >= c.equilibrio ? '✅ alcanza' : `faltarían $${fp(c.equilibrio - c.proyeccionVentas)}`}.\n`;
     t += `_Gastos fijos del mes: $${fp(c.fijosMes)} (Michell, Moisés, arriendo y otros)._\n`;
   }
+  if (c.consejos && c.consejos.length) t += `\n🧠 *Lo que te recomiendo*\n${c.consejos.map((x, i) => `${i + 1}. ${x.texto}`).join('\n')}\n`;
   if (c.avisos.length) t += `\n${c.avisos.join('\n')}\n`;
   return t;
 }
@@ -229,10 +230,49 @@ function textoPendientes(p, { maxPorGrupo = 12 } = {}) {
   return t;
 }
 
+
+/**
+ * Asesor financiero: recomendaciones con cifras concretas, de mayor a menor plata en juego.
+ * @param c cuenta del mes · anteriores cuentas de meses cerrados (para comparar el margen)
+ */
+function consejosFinancieros(c, anteriores = []) {
+  const k = [], pct = (n) => `${Math.round(n)}%`;
+  const base = c.cerrado ? c.ventas : c.proyeccionVentas;
+  const margen = c.pctMargen / 100;
+  if (c.equilibrio && base < c.equilibrio) {
+    const falta = c.equilibrio - base, dia = Math.round(falta / c.diasMes);
+    k.push({ clave: 'equilibrio', impacto: falta, texto: `Para no perder plata ${c.cerrado ? 'faltaron' : 'faltan'} $${fp(falta)} en ventas este mes: son $${fp(dia)} más por día. Con tu margen del ${pct(c.pctMargen)}, cada $100.000 que vendes de más te dejan $${fp(100000 * margen)}.` });
+  }
+  if (base > 0 && c.arriendo / base > 0.2) {
+    const y = +c.mes.slice(0, 4), m = +c.mes.slice(5, 7);
+    const anterior = arriendoDe(m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`);
+    const extra = c.arriendo - anterior;
+    let t = `El arriendo y la administración se llevan el ${pct(c.arriendo / base * 100)} de lo que vendes (lo sano es menos del 15-20%).`;
+    if (extra > 0 && margen > 0) t += ` Con el segundo local pagas $${fp(extra)} más al mes: el segundo local tiene que vender al menos $${fp(extra / margen)} al mes solo para pagarse.`;
+    k.push({ clave: 'arriendo', impacto: Math.max(extra, c.arriendo - base * 0.2), texto: t });
+  }
+  if (c.ventas > 0 && c.faltanteNeto > c.ventas * 0.03) {
+    k.push({ clave: 'faltantes', impacto: c.faltanteNeto, texto: `Los faltantes de inventario se comen el ${pct(c.faltanteNeto / c.ventas * 100)} de las ventas ($${fp(c.faltanteNeto)}). Cuenta cada semana las esencias más caras y revisa que cada venta quede registrada con su gramaje.` });
+  }
+  const buenos = anteriores.filter(a => a.cerrado && !a.costoSospechoso && a.ventas > 0 && a.mes < c.mes).slice(-3);
+  if (buenos.length && !c.costoSospechoso) {
+    const prom = buenos.reduce((t, a) => t + a.pctMargen, 0) / buenos.length, dif = c.pctMargen - prom;
+    if (dif <= -5) k.push({ clave: 'margen', impacto: Math.round(-dif / 100 * c.ventas), texto: `Tu margen bajó: venías en ${pct(prom)} y este mes vas en ${pct(c.pctMargen)}. Eso son $${fp(-dif / 100 * c.ventas)} menos de ganancia. Revisa si subieron los costos de compra o si hubo descuentos, y ajusta precios.` });
+    else if (dif >= 5) k.push({ clave: 'margen', impacto: 0, texto: `Buen trabajo: el margen subió de ${pct(prom)} a ${pct(c.pctMargen)}.` });
+  }
+  if (c.gastosBolsillo > 0) {
+    k.push({ clave: 'bolsillo', impacto: c.gastosBolsillo, texto: `Este mes pusiste $${fp(c.gastosBolsillo)} de tu bolsillo para gastos: el negocio todavía no se paga solo. Chu lo lleva anotado como plata que el negocio te debe.` });
+  }
+  if (c.resultadoReal > 0) {
+    k.push({ clave: 'bien', impacto: 0, texto: `Quedaron $${fp(c.resultadoReal)} (${pct(c.resultadoReal / Math.max(1, c.ventas) * 100)} de las ventas). Separa una parte como ahorro para los meses flojos antes de comprar más mercancía.` });
+  }
+  return k.sort((a, b) => b.impacto - a.impacto).slice(0, 5);
+}
+
 function totalBolsillo(cuentas) {
   const items = cuentas.flatMap(c => c.deTuBolsillo || []);
   const suma = (l) => l.reduce((t, b) => t + b.valor, 0);
   return { total: suma(items), gastos: suma(items.filter(b => b.tipo === 'gasto')), compras: suma(items.filter(b => b.tipo === 'compra')) };
 }
 
-module.exports = { totalBolsillo, APORTES, michellDe, esPreguntaPendientes, datosDelMes, listaPendientes, textoPendientes, armarCuentaMes, textoCuentaMes, alertaFijos, arriendoDe, esPreguntaCuenta, mesDePregunta, FIJOS, nombreMes };
+module.exports = { consejosFinancieros, totalBolsillo, APORTES, michellDe, esPreguntaPendientes, datosDelMes, listaPendientes, textoPendientes, armarCuentaMes, textoCuentaMes, alertaFijos, arriendoDe, esPreguntaCuenta, mesDePregunta, FIJOS, nombreMes };
