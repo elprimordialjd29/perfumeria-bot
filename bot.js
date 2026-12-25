@@ -644,7 +644,8 @@ async function postIniciar() {
         if (hecha === process.env.EXPLORAR) return;
         await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
         const exp = require('./explorar-pos');
-        if (/^cuadre-real/i.test(process.env.EXPLORAR)) { const c = await require('./cuadre-pos').cuadreDelMes(); console.log('🧮 Cuadre (prueba)', JSON.stringify({ filas: c.filas, compras: c.r.compras, costoVendido: c.r.costoVendido, faltante: c.r.totalFaltante, sobrante: c.r.totalSobrante, contados: c.r.contados, negativos: c.r.negativos.length })); console.log(c.texto); }
+        if (/^cuadre-historia/i.test(process.env.EXPLORAR)) await require('./cuadre-pos').resumenHistoria();
+        else if (/^cuadre-real/i.test(process.env.EXPLORAR)) { const c = await require('./cuadre-pos').cuadreDelMes(); console.log('🧮 Cuadre (prueba)', JSON.stringify({ filas: c.filas, compras: c.r.compras, costoVendido: c.r.costoVendido, faltante: c.r.totalFaltante, sobrante: c.r.totalSobrante, contados: c.r.contados, negativos: c.r.negativos.length })); console.log(c.texto); }
         else if (/revisar-perdidas/i.test(process.env.EXPLORAR)) {
           const r = await require('./perdidas').revisar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }).catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))) });
           console.log('🔎 Pérdidas: primera revisión', JSON.stringify({ primeraVez: r.cambios?.primeraVez, resumen: r.resumen, aviso: !!r.mensaje }));
