@@ -234,6 +234,14 @@ function balanceProductos({ movimientos = [], saldos = [], mermaMax = 3 }) {
     mermaNormal: { productos: normales.length, gramos: r1(normales.reduce((t, p) => t + Math.max(0, -p.ajuste), 0)), vendidos: r1(normales.reduce((t, p) => t + p.vendido, 0)) },
     mermaTotal: gr ? Math.round((esencias.reduce((t, p) => t + Math.max(0, -p.ajuste), 0) / gr) * 1000) / 10 : 0,
     sobranEsencias: esencias.filter(p => p.ajuste > 0).length,
+    porTipo: (() => {
+      const t = { esencias: { falta: 0, sobra: 0 }, envases: { falta: 0, sobra: 0 }, originales: { falta: 0, sobra: 0 } };
+      for (const p of productos) {
+        const k = /original/i.test(p.nombre) ? 'originales' : p.unidad === 'gr' ? 'esencias' : 'envases';
+        if (p.valorAjuste < 0) t[k].falta -= p.valorAjuste; else t[k].sobra += p.valorAjuste;
+      }
+      return t;
+    })(),
     unidadesFaltantes: productos.filter(p => p.unidad === 'uds' && p.ajuste < 0).map(falta).sort((a, b) => b.valorPerdida - a.valorPerdida),
     bajas,
   };
@@ -244,6 +252,9 @@ function textoBalance(b) {
   const neto = b.totalFalta - b.totalSobra;
   let t = `⚖️ *PRODUCTO POR PRODUCTO*\n_hoy contra stock anterior + compras − ventas − defectuosos_\n`;
   t += `🔴 Falta: *$${fp(b.totalFalta)}* · 🟢 Sobra: *$${fp(b.totalSobra)}* · 📉 Neto: *$${fp(neto)}*\n`;
+  if (b.porTipo) for (const [k, n] of [['esencias', '💧 Esencias'], ['envases', '🧴 Envases'], ['originales', '🎁 Originales']]) {
+    const x = b.porTipo[k]; if (x.falta || x.sobra) t += `${n}: falta $${fp(x.falta)} · sobra $${fp(x.sobra)}\n`;
+  }
   t += `\n💧 *Merma de esencias:* ${pct(b.mermaTotal)}% de los gramos vendidos\n`;
   t += `🟢 ${b.mermaNormal.productos} esencias con merma normal (hasta ${b.mermaMax}%)` + (b.sobranEsencias ? ` · ${b.sobranEsencias} tienen más de lo esperado` : '') + `\n`;
   if (b.mermaAlta.length) {
@@ -251,7 +262,7 @@ function textoBalance(b) {
     b.mermaAlta.slice(0, 12).forEach((p, i) => { t += `${i + 1}. *${p.nombre}* — ${fp(p.perdida)} gr de ${fp(p.vendido)} vendidos (${pct(p.merma)}%) · $${fp(p.valorPerdida)}\n`; });
     if (b.mermaAlta.length > 12) t += `_…y ${b.mermaAlta.length - 12} más_\n`;
   }
-  t += `\n📦 *Envases, tapas y originales* (aquí no hay merma: cada unidad debe aparecer)\n`;
+  t += `\n🧴 *Envases (tapa plana, tapa bala, singler…), perfumeros y originales* — aquí no hay merma: cada unidad vendida ya se descontó\n`;
   if (b.unidadesFaltantes.length) b.unidadesFaltantes.slice(0, 10).forEach(p => { t += `• *${p.nombre}* — ${fp(p.perdida)} uds · $${fp(p.valorPerdida)}\n`; });
   else t += `✅ No falta ninguna unidad.\n`;
   if (b.bajas.length) {
@@ -268,13 +279,13 @@ function textoBalance(b) {
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const nombreMes = (m) => `${MESES[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 
-function textoHistoria(h, { hasta }) {
+function textoHistoria(h, { hasta, corto = false }) {
   const neto = h.totalFaltante - h.totalSobrante;
   let t = `🧮 *VALIDACIÓN DESDE QUE HAY VENTAS*\n_${h.desde} → ${hasta} · lo que debía haber contra lo que se contó_\n\n`;
   t += `📦 Stock anterior (contado antes de la primera venta): *$${fp(h.valorAnterior)}*\n`;
   t += `🛒 Compras: *$${fp(h.valorCompras)}*\n`;
   t += `💸 Costo de lo vendido: *$${fp(h.costoVendido)}*\n`;
-  t += `\n${LINEA}\n🔍 *LO QUE ENCONTRARON LOS CONTEOS*\n`;
+  t += `\n${LINEA}\n🔍 *${corto ? 'FALTANTES Y SOBRANTES ANOTADOS EN LOS CONTEOS' : 'LO QUE ENCONTRARON LOS CONTEOS'}*\n`;
   t += `🔴 Faltó: *$${fp(h.totalFaltante)}*\n🟢 Sobró: *$${fp(h.totalSobrante)}*\n`;
   t += `📉 *Pérdida neta: $${fp(neto)}*`;
   if (h.costoVendido > 0) t += ` · ${(Math.round((neto / h.costoVendido) * 1000) / 10).toString().replace('.', ',')}% del costo de lo vendido`;
@@ -283,7 +294,7 @@ function textoHistoria(h, { hasta }) {
     t += `\n*Mes por mes (neto)*\n`;
     for (const x of h.porMes) { const n = x.faltante - x.sobrante; t += `${n > 0 ? '🔴' : '🟢'} ${nombreMes(x.mes)}: ${n > 0 ? '' : '+'}$${fp(Math.abs(n))} ${n > 0 ? 'faltó' : 'sobró'}\n`; }
   }
-  if (h.faltantes.length) {
+  if (h.faltantes.length && !corto) {
     t += `\n*Lo que más falta (neto)*\n`;
     h.faltantes.slice(0, 15).forEach((p, i) => { t += `${i + 1}. *${p.nombre}* — ${fp(p.cantidad)} ${p.unidad} · $${fp(p.valor)}\n`; });
     if (h.faltantes.length > 15) t += `_…y ${h.faltantes.length - 15} más_\n`;

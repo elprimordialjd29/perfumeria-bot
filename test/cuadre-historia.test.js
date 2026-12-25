@@ -128,12 +128,15 @@ test('balanceProductos: inicio + compras − ventas − bajas − faltantes + so
   assert.deepEqual([p['ENVASE YARA 50ML'].ajuste, p['ENVASE YARA 50ML'].oculto, p['ENVASE YARA 50ML'].cuadra], [20, 20, false]);
   assert.deepEqual(b.sinRegistrar.map(x => [x.nombre, x.oculto]), [['ENVASE YARA 50ML', 20]]);
   assert.deepEqual([b.totalFalta, b.totalSobra], [1730 + 6000 + 3000, 80000]);
+  assert.deepEqual(b.porTipo, { esencias: { falta: 7730, sobra: 0 }, envases: { falta: 3000, sobra: 80000 }, originales: { falta: 0, sobra: 0 } });
   assert.deepEqual(b.mermaAlta.map(x => [x.nombre, x.merma]), [['OMBRE NOMADE', 30]]);
   assert.deepEqual(b.mermaNormal, { productos: 1, gramos: 10, vendidos: 500 });
   assert.deepEqual(b.unidadesFaltantes.map(x => [x.nombre, x.perdida]), [['TAPA PLANA 50 ML', 1]]);
   assert.deepEqual(b.bajas.map(x => [x.nombre, x.cantidad, x.valor]), [['TAPA PLANA 50 ML', 2, 6000]]);
   const t = require('../cuadre').textoBalance(b);
   assert.match(t, /4 de 5 productos/);
+  assert.match(t, /Esencias: falta \$7\.730/);
+  assert.match(t, /Envases: falta \$3\.000 · sobra \$80\.000/);
   assert.match(t, /ENVASE YARA 50ML.*\+20 uds/);
   assert.match(t, /OMBRE NOMADE\* — 30 gr de 100 vendidos \(30%\)/);
   assert.match(t, /TAPA PLANA 50 ML\* — 1 uds/);

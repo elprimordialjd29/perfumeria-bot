@@ -457,13 +457,15 @@ bot.on('polling_error', (err) => {
 
 async function enviarMensaje(chatId, texto) {
   if (!texto) return;
-  try {
-    await bot.sendMessage(chatId, texto, { parse_mode: 'Markdown' });
-  } catch(e) {
+  for (const parte of require('./partir-mensaje').partirMensaje(texto)) {
     try {
-      await bot.sendMessage(chatId, texto);
-    } catch(e2) {
-      console.error('Error enviando mensaje:', e2.message);
+      await bot.sendMessage(chatId, parte, { parse_mode: 'Markdown' });
+    } catch(e) {
+      try {
+        await bot.sendMessage(chatId, parte);
+      } catch(e2) {
+        console.error('Error enviando mensaje:', e2.message);
+      }
     }
   }
 }
@@ -644,11 +646,7 @@ async function postIniciar() {
         if (hecha === process.env.EXPLORAR) return;
         await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
         const exp = require('./explorar-pos');
-        if (/^recetas-prueba/i.test(process.env.EXPLORAR)) { const d = await require('./cuadre-pos').leerHistoria(); const vp = d.ventasProducto; console.log('🔬 ventas', vp.length, JSON.stringify(vp.filter(v => /prepar|tapa|envase|perfumero|singler|recarga|frasco|atomiz|splash/i.test(v.nombre)).map(v => [v.nombre, v.cantidad, Math.round(v.valor)]))); const inv = {}; for (const m of d.movimientos) if (/vendido/i.test(m[3]) && /tapa|envase|perfumero|singler/i.test(m[1])) { const k = m[1] + ' · ' + (/^Preparaci/i.test(m[4]) ? m[4].replace(/\[[\d.,]+\]\s*/, '').slice(0, 45) : 'venta directa'); inv[k] = (inv[k] || 0) - require('./perdidas').numeroCO(m[2]); } console.log('🔬 inventario', JSON.stringify(inv)); }
-        else if (/^anuladas-prueba/i.test(process.env.EXPLORAR)) await require('./cuadre-pos').probarAnuladas();
-        else if (/^saldos-pasados/i.test(process.env.EXPLORAR)) await require('./cuadre-pos').probarSaldosPasados(['2025-11-12', '2025-12-29', '2026-01-07', '2026-08-05'], ['212 VIP BLACK', 'AHLI KARPOS', '360 MEN', 'OMBRE NOMADE', '9AM']);
-        else if (/^balance-prueba/i.test(process.env.EXPLORAR)) { const v = await require('./cuadre-pos').validacionDesdeInicio(); const b = v.b; console.log('⚖️ Balance (prueba)', JSON.stringify({ falta: b.totalFalta, sobra: b.totalSobra, topFalta: [...b.productos].sort((x, y) => x.valorAjuste - y.valorAjuste).slice(0, 15).map(p => [p.nombre, p.ajuste, p.unidad, p.valorAjuste, p.vendido]), topSobra: [...b.productos].sort((x, y) => y.valorAjuste - x.valorAjuste).slice(0, 15).map(p => [p.nombre, p.ajuste, p.unidad, p.valorAjuste, p.compras]), cuadran: b.cuadran, total: b.productos.length, merma: b.mermaTotal, normal: b.mermaNormal, alta: b.mermaAlta.length, noCuadran: b.noCuadran.map(p => [p.nombre, p.inicio, p.compras, p.vendido, p.bajas, p.perdida, p.otros, p.esperado, p.hoy]) })); for (const l of v.texto.split('\n')) console.log('⚖️ ' + l); }
-        else if (/revisar-perdidas/i.test(process.env.EXPLORAR)) {
+        if (/revisar-perdidas/i.test(process.env.EXPLORAR)) {
           const r = await require('./perdidas').revisar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }).catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))) });
           console.log('🔎 Pérdidas: primera revisión', JSON.stringify({ primeraVez: r.cambios?.primeraVez, resumen: r.resumen, aviso: !!r.mensaje }));
         } else if (/perdidas/i.test(process.env.EXPLORAR)) await require('./perdidas-pos').probar();
