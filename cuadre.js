@@ -89,6 +89,103 @@ function textoCuadre(r, { desde, hasta }) {
   return t;
 }
 
+const normNombre = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const ES_SERVICIO = /^(prep|preparaci|adicional|recarga|servicio|domicilio)/i;
+
+/**
+ * Validación desde que hay información: para cada producto, stock anterior (su primer conteo)
+ * + compras − ventas − faltantes + sobrantes ± otros movimientos = stock de hoy en VectorPOS.
+ * Y cada venta del reporte de ventas comparada con lo que descontó del inventario.
+ * @param movimientos todas las filas de «Movimientos Insumos» desde el inicio
+ * @param saldos «Saldo por fecha» de hoy · @param ventasProducto [{nombre, cantidad, valor}] del mismo período
+ */
+function armarHistoria({ movimientos = [], saldos = [], ventasProducto = [] }) {
+  const filas = movimientos.filter(m => c(m, 0) && c(m, 3)).map(m => ({
+    codigo: c(m, 0), nombre: c(m, 1), cantidad: numeroCO(m[2]), concepto: c(m, 3), detalle: c(m, 4), fecha: c(m, 6), hora: c(m, 7), costo: numeroCO(m[8]),
+  })).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+  const enSaldos = new Map(saldos.filter(s => c(s, 0)).map(s => [c(s, 0), s]));
+  const libro = new Map();
+  let valorAnterior = 0, valorCompras = 0, costoVendido = 0;
+  for (const f of filas) {
+    if (/vendido/i.test(f.concepto)) costoVendido += f.costo;
+    if (!enSaldos.has(f.codigo)) continue; // servicios y recetas: no son inventario
+    let p = libro.get(f.codigo);
+    if (!p) {
+      p = { codigo: f.codigo, nombre: f.nombre, anterior: 0, compras: 0, vendido: 0, descontadoDirecto: 0, faltante: 0, sobrante: 0, otros: 0, valorFaltante: 0, valorSobrante: 0, ultimoConteo: null };
+      libro.set(f.codigo, p);
+      // El primer movimiento es su conteo inicial: ese es el stock anterior
+      if (/registro inventario/i.test(f.concepto)) { p.anterior = f.cantidad; valorAnterior += f.costo; continue; }
+    }
+    if (/registro inventario/i.test(f.concepto)) p.ultimoConteo = f.fecha;
+    else if (/^compra$/i.test(f.concepto)) { p.compras += f.cantidad; valorCompras += f.cantidad * f.costo; }
+    else if (/vendido/i.test(f.concepto)) { p.vendido -= f.cantidad; if (!/^preparaci/i.test(f.detalle)) p.descontadoDirecto -= f.cantidad; }
+    else if (/faltante/i.test(f.concepto)) { p.faltante += f.cantidad; p.valorFaltante += f.costo; }
+    else if (/sobrante/i.test(f.concepto)) { p.sobrante += f.cantidad; p.valorSobrante += f.costo; }
+    else p.otros += f.cantidad;
+  }
+  const r2 = n => Math.round(n * 100) / 100;
+  const productos = [...libro.values()].map(p => {
+    const s = enSaldos.get(p.codigo);
+    const esperado = r2(p.anterior + p.compras - p.vendido - p.faltante + p.sobrante + p.otros);
+    const saldoHoy = numeroCO(s[6]);
+    const { descontadoDirecto, ...resto } = p;
+    return {
+      ...resto, unidad: unidadDe(c(s, 3)), vendido: r2(p.vendido), esperado, saldoHoy, cuadra: Math.abs(esperado - saldoHoy) < 0.5,
+      valorFaltante: Math.round(p.valorFaltante), valorSobrante: Math.round(p.valorSobrante), _directo: r2(descontadoDirecto),
+    };
+  });
+  const porNombre = new Map(productos.map(p => [normNombre(p.nombre), p]));
+  const ventasSinDescontar = [], ventasSinInventario = [];
+  for (const v of ventasProducto) {
+    const p = porNombre.get(normNombre(v.nombre));
+    if (!p) { if (!ES_SERVICIO.test(v.nombre.trim())) ventasSinInventario.push(v); continue; }
+    if (Math.abs(v.cantidad - p._directo) > 0.5) ventasSinDescontar.push({ nombre: p.nombre, unidad: p.unidad, vendido: v.cantidad, descontado: p._directo });
+  }
+  productos.forEach(p => delete p._directo);
+  const desde = filas[0]?.fecha || null;
+  return {
+    desde, productos,
+    noCuadran: productos.filter(p => !p.cuadra),
+    faltantes: productos.filter(p => p.valorFaltante - p.valorSobrante > 0).sort((a, b) => (b.valorFaltante - b.valorSobrante) - (a.valorFaltante - a.valorSobrante)),
+    valorAnterior: Math.round(valorAnterior), valorCompras: Math.round(valorCompras), costoVendido: Math.round(costoVendido),
+    totalFaltante: productos.reduce((t, p) => t + p.valorFaltante, 0),
+    totalSobrante: productos.reduce((t, p) => t + p.valorSobrante, 0),
+    nuncaContados: productos.filter(p => !p.ultimoConteo && p.vendido > 0).length,
+    ventasSinDescontar: ventasSinDescontar.sort((a, b) => Math.abs(b.vendido - b.descontado) - Math.abs(a.vendido - a.descontado)),
+    ventasSinInventario,
+  };
+}
+
+function textoHistoria(h, { hasta }) {
+  let t = `🧮 *VALIDACIÓN DESDE EL INICIO*\n_${h.desde} → ${hasta} · stock anterior + compras − ventas, contra los conteos_\n\n`;
+  t += `📦 Stock anterior (primer conteo): *$${fp(h.valorAnterior)}*\n`;
+  t += `🛒 Compras: *$${fp(h.valorCompras)}*\n`;
+  t += `💸 Costo de lo vendido: *$${fp(h.costoVendido)}*\n\n`;
+  t += h.noCuadran.length
+    ? `⚠️ *${h.noCuadran.length} productos no cuadran* en el sistema (stock anterior + compras − ventas ± conteos ≠ stock de hoy):\n` +
+      h.noCuadran.slice(0, 8).map(p => `• ${p.nombre}: debería haber ${fp(p.esperado)} ${p.unidad} y VectorPOS dice ${fp(p.saldoHoy)}`).join('\n') + '\n'
+    : `✅ El sistema cuadra en los ${h.productos.length} productos: stock anterior + compras − ventas ± conteos = stock de hoy.\n`;
+
+  const neto = h.totalFaltante - h.totalSobrante;
+  t += `\n${LINEA}\n🔍 *LO QUE ENCONTRARON LOS CONTEOS*\n`;
+  t += `🔴 Faltó: *$${fp(h.totalFaltante)}*\n🟢 Sobró: *$${fp(h.totalSobrante)}*\n📉 *Pérdida neta: $${fp(neto)}*`;
+  if (h.costoVendido > 0) t += ` · ${Math.round((neto / h.costoVendido) * 100)}% del costo de lo vendido`;
+  t += '\n';
+  if (h.faltantes.length) {
+    t += `\n*Lo que más falta (neto)*\n`;
+    h.faltantes.slice(0, 15).forEach((p, i) => { t += `${i + 1}. *${p.nombre}* — ${fp(p.faltante - p.sobrante)} ${p.unidad} · $${fp(p.valorFaltante - p.valorSobrante)}\n`; });
+    if (h.faltantes.length > 15) t += `_…y ${h.faltantes.length - 15} más_\n`;
+  }
+  t += `\n${LINEA}\n🧾 *VENTAS CONTRA INVENTARIO*\n`;
+  if (h.ventasSinDescontar.length) {
+    t += `⚠️ ${h.ventasSinDescontar.length} productos: lo que dice el reporte de ventas no es lo que salió del inventario:\n`;
+    h.ventasSinDescontar.slice(0, 10).forEach(v => { t += `• *${v.nombre}*: vendió ${fp(v.vendido)} ${v.unidad}, descontó ${fp(v.descontado)}\n`; });
+  } else t += `✅ Cada venta descontó su producto del inventario.\n`;
+  if (h.ventasSinInventario.length) t += `❗ ${h.ventasSinInventario.length} productos vendidos que no existen en el inventario: ${h.ventasSinInventario.slice(0, 6).map(v => v.nombre).join(', ')}${h.ventasSinInventario.length > 6 ? '…' : ''}\n`;
+  if (h.nuncaContados > 0) t += `\n👀 ${h.nuncaContados} productos se han vendido y nunca se han vuelto a contar: sus faltantes aún no se conocen.\n`;
+  return t;
+}
+
 /** ¿Pide cuadrar ventas, compras e inventario? (el cuadre de caja va por otro lado) */
 function esPreguntaCuadre(t) {
   const x = String(t || '').toLowerCase();
@@ -96,4 +193,4 @@ function esPreguntaCuadre(t) {
   return /\bcuadr(e|a|an|en|ar)\b/.test(x) || /diferencias?\b.*(compras?|inventario|ventas?)/.test(x);
 }
 
-module.exports = { armarCuadre, textoCuadre, esPreguntaCuadre };
+module.exports = { armarCuadre, textoCuadre, armarHistoria, textoHistoria, esPreguntaCuadre };

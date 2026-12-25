@@ -63,7 +63,65 @@ async function cuadreDelMes() {
   return { r, texto: textoCuadre(r, { desde, hasta }), filas: { movimientos: datos.movimientos.length, saldos: datos.saldos.length } };
 }
 
-module.exports = { leerCuadre, cuadreDelMes };
+
+// VectorPOS muestra máximo 1.000 movimientos por consulta: se lee mes por mes y se parte si llega al tope
+const TOPE_FILAS = 1000;
+const INICIO = '2025-09-01'; // el primer conteo en el sistema es del 3 de octubre de 2025
+
+const sumarDia = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 86400000);
+
+async function leerMovimientos(page, base, desde, hasta) {
+  await page.goto(`${base}/index.php?r=insumos/movimientos&fInicial=${desde}&fFinal=${hasta}`, { waitUntil: 'networkidle2', timeout: 90000 });
+  const filas = await esperarFilas(page, ['Concepto', 'Cantidad', 'costo'], 20);
+  if (filas.length < TOPE_FILAS || desde === hasta) return filas;
+  const medio = sumarDia(desde, Math.floor(diasEntre(desde, hasta) / 2));
+  return [...await leerMovimientos(page, base, desde, medio), ...await leerMovimientos(page, base, sumarDia(medio, 1), hasta)];
+}
+
+/** Todo lo necesario para validar desde el inicio: movimientos, ventas por producto y saldo de hoy. */
+async function leerHistoria({ desde = INICIO, hasta = monitor.fechaHoy() } = {}) {
+  const { ponerCandado } = require('./explorar-pos');
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const { browser, page } = await monitor.crearSesionPOS();
+  try {
+    await ponerCandado(page, []);
+    const movimientos = [];
+    for (let ini = desde; ini <= hasta;) {
+      const finMes = new Date(Date.UTC(+ini.slice(0, 4), +ini.slice(5, 7), 0)).toISOString().slice(0, 10);
+      const fin = finMes < hasta ? finMes : hasta;
+      movimientos.push(...await leerMovimientos(page, base, ini, fin));
+      ini = sumarDia(fin, 1);
+    }
+    const ventasProducto = await monitor.extraerVentasProducto(page, desde, hasta);
+    await page.goto(`${base}/index.php?r=insumos/saldoFecha&fecha=${hasta}`, { waitUntil: 'networkidle2', timeout: 45000 });
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('button, input[type=button], input[type=submit]')].find(x => /consultar saldo/i.test(x.innerText || x.value || ''));
+      b?.click();
+    });
+    await esperar(1500);
+    const saldos = await esperarFilas(page, ['fechaBase', 'saldo']);
+    if (!movimientos.length || !saldos.length) throw new Error('VectorPOS no mostró los movimientos o los saldos');
+    return { movimientos, ventasProducto, saldos };
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+let _historia = null; // { at, valor } — la lectura completa tarda; se guarda 30 min
+/** Validación desde el inicio, lista para Telegram. */
+async function validacionDesdeInicio() {
+  if (_historia && Date.now() - _historia.at < 30 * 60 * 1000) return _historia.valor;
+  const hasta = monitor.fechaHoy();
+  const datos = await leerHistoria({ hasta });
+  const { armarHistoria, textoHistoria } = require('./cuadre');
+  const h = armarHistoria(datos);
+  const valor = { h, texto: textoHistoria(h, { hasta }), filas: { movimientos: datos.movimientos.length, ventas: datos.ventasProducto.length, saldos: datos.saldos.length } };
+  _historia = { at: Date.now(), valor };
+  return valor;
+}
+
+module.exports = { leerCuadre, cuadreDelMes, leerHistoria, validacionDesdeInicio };
 
 /** Prueba de solo lectura: desde cuándo hay movimientos y de qué tipo (EXPLORAR=cuadre-historia-N). */
 async function resumenHistoria() {
