@@ -449,11 +449,9 @@ async function procesarMensaje(texto, esAdmin = true) {
 
   const tLow = t.toLowerCase().trim();
 
-  // ── Auditoría: lo que no cuadra en VectorPOS, cada cosa con su solución ──
-  if (require('./auditoria').esPreguntaAuditoria(t)) {
-    if (!esAdmin) return '⛔ Solo el administrador puede ver la auditoría.';
-    return await require('./auditoria-pos').auditarAhora({ completa: /complet|toda/i.test(t) }).catch(e => `❌ No pude revisar VectorPOS: ${e.message}. Intenta en un minuto.`);
-  }
+  // ── Contador, auditor e inventario (diccionario.js): cuentas, pendientes, inversión, auditoría, cuadre, pérdidas… ──
+  { const dicc = require('./diccionario'), ruta = dicc.rutaDirecta(t);
+    if (ruta) return await dicc.ejecutar(ruta, { esAdmin, texto: t }); }
 
   // ── Tu inversión: plata de tu bolsillo («puse 500 mil para envases»), siempre con confirmación ──
   if (esAdmin) {
@@ -461,30 +459,11 @@ async function procesarMensaje(texto, esAdmin = true) {
     if (r) return r;
   }
 
-  // ── «¿Cómo voy?»: metas del día y del mes, lo que se acaba y lo que más se vende ──
-  if (require('./asistente').pideBriefing(t)) return await require('./asistente').respuestaBriefing();
-
-  // ── Registrar gastos («se pagó el arriendo, 1 millón») — muestra resumen y pide confirmar ──
-  { const pc = require('./conteos').pedidoConteo(t); if (pc) { if (!esAdmin) return '⛔ Solo el administrador puede abrir o revisar los conteos.'; const P = require('./conteos-programa'), cdb = require('./conteos-db'); return (pc === 'abrir' ? await P.abrirMensual({ db: cdb, leerInventario: o => require('./monitor-pos').consultarTodoInventario(o) }) : await P.estadoConteo({ db: cdb })).texto; } }
-  const cuentaMes = require('./cuenta-mes');
-  if (cuentaMes.esPreguntaPendientes(t) || cuentaMes.esPreguntaCuenta(t)) {
-    if (!esAdmin) return '⛔ Solo el administrador puede ver las cuentas del negocio.';
-    const cp = require('./cuenta-pos'), falla = e => `❌ No pude leer VectorPOS para las cuentas: ${e.message}. Intenta en un minuto.`;
-    if (cuentaMes.esPreguntaPendientes(t)) return await cp.textoPendientes().catch(falla);
-    return await cp.paqueteCuenta(cuentaMes.mesDePregunta(t, require('./monitor-pos').fechaHoy())).catch(falla);
+  // ── Abrir el conteo mensual ──
+  if (require('./conteos').pedidoConteo(t) === 'abrir') {
+    if (!esAdmin) return '⛔ Solo el administrador puede abrir los conteos.';
+    return (await require('./conteos-programa').abrirMensual({ db: require('./conteos-db'), leerInventario: o => require('./monitor-pos').consultarTodoInventario(o) })).texto;
   }
-  { const C = require('./cuadre'), descuadre = C.esPreguntaDescuadreDetalle(t);
-  if (descuadre || C.esPreguntaPerdidaDetalle(t)) {
-    if (!esAdmin) return '⛔ Solo el administrador puede ver la pérdida de inventario.';
-    return await require('./cuadre-pos').paquetePerdida({ descuadre }).catch(e => `❌ No pude leer VectorPOS para la pérdida: ${e.message}. Intenta en un minuto.`);
-  } }
-  if (require('./cuadre').esPreguntaCuadre(t)) {
-    if (!esAdmin) return '⛔ Solo el administrador puede ver el cuadre de ventas, compras e inventario.';
-    const cp = require('./cuadre-pos'), falla = e => `❌ No pude leer VectorPOS para el cuadre: ${e.message}. Intenta en un minuto.`;
-    if (/\bmes\b|este mes|diciembre|enero/i.test(t)) return (await cp.cuadreDelMes().catch(e => ({ texto: falla(e) }))).texto;
-    return await cp.paqueteCuadre().catch(falla);
-  }
-  if (require('./perdidas').esPreguntaPerdidas(t)) return esAdmin ? (await require('./perdidas').textoPerdidas()).texto : '⛔ Solo el administrador puede ver las pérdidas de inventario.';
   if (require('./ventas').pareceVenta(t)) return await require('./ventas').prepararVenta(t, { esAdmin });
   if (require('./compras').pareceCompra(t)) return await require('./compras').prepararCompra(t, { esAdmin });
   if (registros.pareceGasto(t)) return await registros.prepararGasto(t, { esAdmin });
@@ -692,7 +671,7 @@ async function procesarMensaje(texto, esAdmin = true) {
     const raw = await ia.preguntar({
       // La parte fija va primero (con Claude queda en caché)
       system: [
-        { type: 'text', text: SYSTEM_PROMPT + (conocimiento ? '\n\n' + conocimiento : ''), cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: SYSTEM_PROMPT + '\n\n' + require('./diccionario').accionesParaIA() + (conocimiento ? '\n\n' + conocimiento : ''), cache_control: { type: 'ephemeral' } },
         { type: 'text', text: (contextoFechas + restriccion + (finanzas ? '\n\n' + finanzas : '')).trim() },
       ],
       messages: historial,
@@ -700,7 +679,10 @@ async function procesarMensaje(texto, esAdmin = true) {
       maxTokens: 4000,
     });
     historial.push({ role: 'assistant', content: raw });
-    return await ejecutarAccion(await guardarAprendizajes(raw, esAdmin));
+    const limpio = await guardarAprendizajes(raw, esAdmin);
+    const tag = require('./diccionario').leerTag(limpio);
+    if (tag) return await require('./diccionario').ejecutar(tag, { esAdmin, texto });
+    return await ejecutarAccion(limpio);
   } catch (e) {
     historial.pop(); // no dejar la pregunta sin respuesta en el historial
     console.error('⚠️ IA sin respuesta:', e?.message);
@@ -3577,6 +3559,7 @@ function mensajeMenu() {
     `42·Mes vs mes ant  43·Cajeros  44·Medios de pago\n` +
     `45·Horas pico  46·Días de la semana\n\n` +
     `🧠 *MEMORIA Y VOZ*\n` +
+    `📖 Escribe *diccionario* para ver todo lo que te entiendo (cuentas, auditoría, pérdidas…)\n` +
     `Mándame notas de voz 🎤 · "aprende que…" · "qué sabes" · "olvida 3"\n\n` +
 
     `⚙️ *ADMIN*  R·Requerimiento  V·Ver reqs  E·Excel\n\n` +
