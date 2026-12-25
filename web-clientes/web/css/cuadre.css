@@ -19,3 +19,23 @@
 .tabla-cuadre thead th:first-child { text-align: left; }
 @media (min-width: 900px) { .cuadre .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .cuadre .graficas { grid-template-columns: minmax(0, 1fr) !important; }
+/* Pestaña Cuentas */
+.cuentas .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 900px) { .cuentas .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.cuentas .panel-seccion > *, .cuentas .graficas > * { min-width: 0; }
+.cuentas .kpi-destacado { box-shadow: inset 0 0 0 1px var(--acento); }
+.cuentas .kpi-destacado.negativo .kpi-valor { color: #FF6961; }
+.cuentas .kpi-destacado.positivo .kpi-valor { color: #64B5FF; }
+.cuentas .kpi-alerta .kpi-valor { color: var(--acento); }
+.subtitulo-seccion { font-size: 1.35rem; }
+.selector-mes { margin-left: .5rem; background: var(--superficie-2); color: var(--tinta); border: 1px solid var(--linea); border-radius: 10px; padding: .45rem .7rem; font: inherit; }
+.fila-total { border-top: 1px solid var(--linea); }
+.fila-total strong { font-size: 1.05rem; }
+.fila-total.neg strong { color: #FF6961; }
+.fila-total.pos strong { color: #64B5FF; }
+.fila-alerta span, .fila-alerta strong { color: var(--acento); }
+.cuentas .fila span { min-width: 0; overflow-wrap: anywhere; }
+.cuentas .fila strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.total-grupo { color: var(--acento); font-family: var(--texto); font-size: 1rem; }
+.mas { padding: .6rem .85rem; text-align: left; }
+.grupo-falta { display: grid; gap: .5rem; }

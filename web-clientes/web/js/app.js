@@ -4,7 +4,7 @@ import { agrupar, linkWhatsApp, mensajeCumple, diasHastaCumple } from './cumples
 import { vistaReportes } from './reportes.js';
 import { vistaEstado } from './estado.js';
 import { vistaConteo } from './conteo.js';
-import { vistaCuadre } from './cuadre.js';
+import { vistaCuentas } from './cuentas.js';
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
@@ -405,8 +405,8 @@ botonBorrar.addEventListener('click', async () => {
 
 /* ---------- Navegación ---------- */
 
-const VISTAS = { inicio: vistaInicio, clientes: vistaClientes, reportes: () => vistaReportes(h, avisar), vendedores: vistaVendedores, estado: () => vistaEstado(h, avisar), cuadre: () => vistaCuadre(h, avisar), conteo: () => vistaConteo(h, avisar, api.esAdmin()), ajustes: vistaAjustes };
-const SOLO_ADMIN = ['vendedores', 'reportes', 'estado', 'cuadre'];
+const VISTAS = { inicio: vistaInicio, clientes: vistaClientes, reportes: () => vistaReportes(h, avisar), vendedores: vistaVendedores, estado: () => vistaEstado(h, avisar), cuentas: () => vistaCuentas(h, avisar), conteo: () => vistaConteo(h, avisar, api.esAdmin()), ajustes: vistaAjustes };
+const SOLO_ADMIN = ['vendedores', 'reportes', 'estado', 'cuentas'];
 
 async function mostrar() {
   let conSesion = Boolean(api.token());

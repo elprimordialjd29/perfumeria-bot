@@ -75,4 +75,24 @@ async function excelCuadre(r, b) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-module.exports = { excelCuadre };
+
+/** Libro de cuentas: resultado mes por mes y la lista de lo que falta por arreglar. */
+async function excelCuentas(lista, pendientes) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Chu · SALMA PERFUM';
+  wb.created = new Date();
+  hoja(wb, 'Cuenta mes por mes', [
+    { t: 'Mes', k: 'mes', w: 10 }, { t: 'Ventas', k: 'ventas', f: PESOS }, { t: 'Costo de lo vendido', k: 'costoVendido', f: PESOS, w: 18 },
+    { t: 'Margen', k: 'margenBruto', f: PESOS }, { t: 'Michell', k: 'michell', f: PESOS }, { t: 'Moisés', k: 'moises', f: PESOS },
+    { t: 'Días Moisés', k: 'diasMoises', w: 11 }, { t: 'Otra nómina', k: 'nominaOtro', f: PESOS }, { t: 'Arriendo y adm.', k: 'arriendo', f: PESOS, w: 16 },
+    { t: 'Otros gastos', k: 'otros', f: PESOS }, { t: 'Faltantes inventario', k: 'faltanteNeto', f: PESOS, w: 19 },
+    { t: 'Resultado con lo anotado', k: 'resultadoAnotado', f: PESOS, w: 22 }, { t: 'Pagos fijos sin anotar', k: 'totalPendiente', f: PESOS, w: 21 },
+    { t: 'Resultado real', k: 'resultadoReal', f: PESOS, w: 16 },
+  ], lista.map(c => ({ ...c, ...c.gastos, diasMoises: c.moises.dias, mes: c.cerrado ? c.mes : `${c.mes} (al día ${c.dias})` })));
+  const filas = [];
+  for (const g of pendientes.grupos) for (const i of g.items) filas.push({ grupo: g.titulo, detalle: i.texto, valor: i.valor ?? null });
+  hoja(wb, 'Lo que falta', [{ t: 'Qué', k: 'grupo', w: 38 }, { t: 'Detalle', k: 'detalle', w: 100 }, { t: 'Valor', k: 'valor', f: PESOS }], filas);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+module.exports = { excelCuadre, excelCuentas };

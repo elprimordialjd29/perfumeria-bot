@@ -358,14 +358,15 @@ async function dibujar(tipo, metricas) {
 const FALTA = '#ec4647', SOBRA = '#257de0';
 const pieCuadre = r => `Fuente: VectorPOS · ${r.periodo} · valores al costo`;
 
-function svgCuadreMeses(r) {
+/** Barras por mes hacia arriba (azul) o hacia abajo (rojo), con eje con signo. */
+function svgDivergente({ titulo, subtitulo, items, arriba, abajo, pie }) {
   const area = { x: 110, y: 170, w: 850, h: 360 };
-  const vals = r.meses.map(m => -m.neto); // + sobró, − faltó
+  const vals = items.map(m => m.v);
   const tope = Math.max(1, ...vals.map(Math.abs));
   const e = escala(tope, 3);
   const cero = area.y + area.h / 2;
   const alto = v => (Math.abs(v) / e.max) * (area.h / 2);
-  const paso = area.w / Math.max(1, r.meses.length);
+  const paso = area.w / Math.max(1, items.length);
   const ancho = Math.min(46, paso - 6);
   let grilla = '';
   for (const v of e.pasos) for (const sgn of v === 0 ? [1] : [1, -1]) {
@@ -374,16 +375,36 @@ function svgCuadreMeses(r) {
       texto(area.x - 10, y, (sgn < 0 && v ? '−' : v ? '+' : '') + pesosCorto(v), { tam: 13, color: C.texto2, ancla: 'end', base: 'middle' });
   }
   const iPeor = vals.indexOf(Math.min(...vals));
-  const barras = r.meses.map((m, i) => {
+  const barras = items.map((m, i) => {
     const v = vals[i], x = area.x + i * paso + (paso - ancho) / 2, a = alto(v);
     const barra = v >= 0 ? barraV(x, cero, ancho, a, SOBRA)
       : `<g transform="translate(0 ${2 * cero}) scale(1 -1)">${barraV(x, cero, ancho, a, FALTA)}</g>`;
-    const etiqueta = (i === iPeor || i === r.meses.length - 1) && v
+    const etiqueta = (i === iPeor || i === items.length - 1) && v
       ? texto(x + ancho / 2, v >= 0 ? cero - a - 8 : cero + a + 18, (v < 0 ? '−' : '+') + pesosCorto(Math.abs(v)), { tam: 13, peso: 700, ancla: 'middle' }) : '';
     return barra + etiqueta + texto(x + ancho / 2, area.y + area.h + 22, m.etiqueta, { tam: 12, color: C.texto2, ancla: 'middle' });
   }).join('');
-  const cuerpo = leyenda(40, 140, [{ color: FALTA, etiqueta: 'Faltó (neto del mes)' }, { color: SOBRA, etiqueta: 'Sobró (neto del mes)' }]) + grilla + barras;
-  return lienzo('Conteos mes por mes', 'Faltantes menos sobrantes anotados en cada conteo', cuerpo, pieCuadre(r));
+  const cuerpo = leyenda(40, 140, [{ color: abajo.color, etiqueta: abajo.etiqueta }, { color: arriba.color, etiqueta: arriba.etiqueta }]) + grilla + barras;
+  return lienzo(titulo, subtitulo, cuerpo, pie);
+}
+
+function svgCuadreMeses(r) {
+  return svgDivergente({
+    titulo: 'Conteos mes por mes', subtitulo: 'Faltantes menos sobrantes anotados en cada conteo',
+    items: r.meses.map(m => ({ etiqueta: m.etiqueta, v: -m.neto })), // + sobró, − faltó
+    abajo: { color: FALTA, etiqueta: 'Faltó (neto del mes)' }, arriba: { color: SOBRA, etiqueta: 'Sobró (neto del mes)' }, pie: pieCuadre(r),
+  });
+}
+
+/** Resultado real de cada mes: ventas − costo − gastos − faltantes − pagos sin anotar. */
+function svgResultadoMeses(cuentas) {
+  const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const ult = cuentas[cuentas.length - 1];
+  return svgDivergente({
+    titulo: 'Lo que quedó cada mes', subtitulo: 'Ventas − costo − gastos − faltantes − pagos fijos sin anotar',
+    items: cuentas.map(c => ({ etiqueta: `${MES[+c.mes.slice(5, 7) - 1]} ${c.mes.slice(2, 4)}`, v: c.resultadoReal })),
+    abajo: { color: FALTA, etiqueta: 'Se perdió' }, arriba: { color: SOBRA, etiqueta: 'Quedó' },
+    pie: `Fuente: VectorPOS · ${cuentas[0]?.mes || ''} → ${ult ? ult.mes : ''}${ult && !ult.cerrado ? ` (al día ${ult.dias})` : ''}`,
+  });
 }
 
 function svgCuadreTipos(r) {
@@ -424,4 +445,6 @@ async function dibujarCuadre(tipo, resumen) {
   return aPng(fn(resumen));
 }
 
-module.exports = { dibujar, TIPOS: Object.keys(DIBUJOS), pesos, pesosCorto, _svg: DIBUJOS, dibujarCuadre, TIPOS_CUADRE: Object.keys(DIBUJOS_CUADRE), _svgCuadre: DIBUJOS_CUADRE };
+async function dibujarResultado(cuentas) { return aPng(svgResultadoMeses(cuentas)); }
+
+module.exports = { dibujarResultado, dibujar, TIPOS: Object.keys(DIBUJOS), pesos, pesosCorto, _svg: DIBUJOS, dibujarCuadre, TIPOS_CUADRE: Object.keys(DIBUJOS_CUADRE), _svgCuadre: DIBUJOS_CUADRE };

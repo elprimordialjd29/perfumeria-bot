@@ -454,6 +454,13 @@ async function procesarMensaje(texto, esAdmin = true) {
 
   // ── Registrar gastos («se pagó el arriendo, 1 millón») — muestra resumen y pide confirmar ──
   { const pc = require('./conteos').pedidoConteo(t); if (pc) { if (!esAdmin) return '⛔ Solo el administrador puede abrir o revisar los conteos.'; const P = require('./conteos-programa'), cdb = require('./conteos-db'); return (pc === 'abrir' ? await P.abrirMensual({ db: cdb, leerInventario: o => require('./monitor-pos').consultarTodoInventario(o) }) : await P.estadoConteo({ db: cdb })).texto; } }
+  const cuentaMes = require('./cuenta-mes');
+  if (cuentaMes.esPreguntaPendientes(t) || cuentaMes.esPreguntaCuenta(t)) {
+    if (!esAdmin) return '⛔ Solo el administrador puede ver las cuentas del negocio.';
+    const cp = require('./cuenta-pos'), falla = e => `❌ No pude leer VectorPOS para las cuentas: ${e.message}. Intenta en un minuto.`;
+    if (cuentaMes.esPreguntaPendientes(t)) return await cp.textoPendientes().catch(falla);
+    return await cp.paqueteCuenta(cuentaMes.mesDePregunta(t, require('./monitor-pos').fechaHoy())).catch(falla);
+  }
   if (require('./cuadre').esPreguntaCuadre(t)) {
     if (!esAdmin) return '⛔ Solo el administrador puede ver el cuadre de ventas, compras e inventario.';
     const cp = require('./cuadre-pos'), falla = e => `❌ No pude leer VectorPOS para el cuadre: ${e.message}. Intenta en un minuto.`;

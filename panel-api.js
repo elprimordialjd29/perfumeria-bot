@@ -284,6 +284,34 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
     res.type('png').send(Buffer.from(await g.dibujarCuadre(req.params.tipo, v.resumen)));
   });
 
+  // ── Cuentas: mes por mes y lo que falta (mismo patrón: responde en 20 s o pide reintentar) ──
+  let _cuentasEnCurso = null, _cuentasError = null;
+  const cuentasListas = () => {
+    if (!_cuentasEnCurso) {
+      _cuentasError = null;
+      const cp = require('./cuenta-pos');
+      _cuentasEnCurso = Promise.all([cp.cuentas(), cp.pendientes()])
+        .then(([c, p]) => ({ lista: c.lista, hoy: c.d.hoy, pendientes: p }))
+        .catch(e => { _cuentasError = e.message; console.error('🌐 Panel cuentas:', e.message); return null; })
+        .finally(() => { setTimeout(() => { _cuentasEnCurso = null; }, 1000); });
+    }
+    return _cuentasEnCurso;
+  };
+  app.get('/api/panel/cuentas', soloAdmin, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const v = await Promise.race([cuentasListas(), new Promise(r => setTimeout(() => r(undefined), 20000))]);
+    if (v === undefined) return res.json({ cargando: true });
+    if (!v) return res.status(503).json({ error: `No pude leer VectorPOS: ${_cuentasError || 'sin respuesta'}. Intenta en un minuto.` });
+    res.json(v);
+  });
+  app.get('/api/panel/cuentas.xlsx', soloAdmin, async (req, res) => {
+    const v = await cuentasListas();
+    if (!v) return res.status(503).json({ error: 'No pude leer VectorPOS. Intenta en un minuto.' });
+    const buf = await require('./cuadre-excel').excelCuentas(v.lista, v.pendientes);
+    res.set('Content-Disposition', `attachment; filename="cuentas-salma-${v.hoy}.xlsx"`);
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(buf);
+  });
+
   // ── Ventas por año / meses (histórico exacto en PostgreSQL) ──
   app.get('/api/panel/historial', soloAdmin, async (req, res) => {
     const anio = Number(req.query.anio) || Number(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota', year: 'numeric' }));

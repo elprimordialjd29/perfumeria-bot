@@ -9,13 +9,13 @@ const num = (n) => (Math.round((n || 0) * 10) / 10).toLocaleString('es-CO');
 const pct = (n) => String(n ?? 0).replace('.', ',') + '%';
 const ancho = (el) => Math.max(320, Math.min(720, (el?.clientWidth || 560) - 32));
 
-export function vistaCuadre(h, avisar) {
+export function seccionInventario(h, avisar) {
   const cuerpo = h('div', { class: 'panel-seccion' });
   const estado = h('p', { class: 'estado-datos' }, h('span', { class: 'punto' }), 'Leyendo VectorPOS…');
   const botonExcel = h('button', { class: 'primario chico', type: 'button', disabled: true, onclick: bajarExcel }, 'Descargar Excel');
-  const vista = h('section', { class: 'reportes cuadre' },
+  const vista = h('div', { class: 'cuadre' },
     h('div', { class: 'rep-cabecera' },
-      h('div', {}, h('h1', {}, 'Cuadre de inventario'), estado),
+      h('div', {}, h('h2', { class: 'subtitulo-seccion' }, 'Cuadre de inventario'), estado),
       botonExcel),
     cuerpo);
   let datos = null, filtro = 'Todos', buscar = '';

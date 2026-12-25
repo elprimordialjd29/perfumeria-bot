@@ -831,6 +831,21 @@ async function postIniciar() {
     }
   }
 
+  // ── Pagos fijos: el 16 (quincena de Michell, arriendo y administración) y el último día del mes, 7 PM ──
+  let _ultimaRevisionFijos = '';
+  setInterval(async () => {
+    try {
+      const ahora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Bogota' }));
+      const dia = ahora.getDate(), ultimo = new Date(ahora.getFullYear(), ahora.getMonth() + 1, 0).getDate();
+      const clave = monitor.fechaHoy();
+      if (ahora.getHours() !== 19 || (dia !== 16 && dia !== ultimo) || _ultimaRevisionFijos === clave) return;
+      _ultimaRevisionFijos = clave;
+      const aviso = await require('./cuenta-pos').revisarFijos();
+      console.log('💰 Pagos fijos revisados:', aviso ? 'hay pendientes' : 'todo anotado');
+      if (aviso) await bot.sendMessage(ADMIN_ID, aviso, { parse_mode: 'Markdown' }).catch(() => bot.sendMessage(ADMIN_ID, aviso.replace(/[*_]/g, '')));
+    } catch (e) { console.error('💰 Pagos fijos:', e.message); }
+  }, 60 * 1000);
+
   // ── Reporte matutino diario a las 8 AM ──
   let _ultimoReporteDia = -1;
   setInterval(async () => {

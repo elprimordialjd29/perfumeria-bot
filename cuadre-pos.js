@@ -118,7 +118,7 @@ async function validacionDesdeInicio() {
   const h = armarHistoria(datos);
   const b = require('./cuadre').balanceProductos(datos);
   const resumen = require('./cuadre').resumenCuadre(h, b, { hasta });
-  const valor = { h, b, resumen, texto: textoHistoria(h, { hasta, corto: true }) + `\n━━━━━━━━━━━━━━━━━━\n` + require('./cuadre').textoBalance(b), filas: { movimientos: datos.movimientos.length, ventas: datos.ventasProducto.length, saldos: datos.saldos.length } };
+  const valor = { h, b, resumen, texto: textoHistoria(h, { hasta, corto: true }) + `\n━━━━━━━━━━━━━━━━━━\n` + require('./cuadre').textoBalance(b), filas: { movimientos: datos.movimientos.length, ventas: datos.ventasProducto.length, saldos: datos.saldos.length }, movimientos: datos.movimientos };
   _historia = { at: Date.now(), valor };
   return valor;
 }

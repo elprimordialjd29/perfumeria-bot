@@ -224,27 +224,42 @@ export { pesos, pesosCorto, fechaLarga };
 // ── Cuadre de inventario: rojo = faltó, azul = sobró (par validado en oscuro y para daltonismo) ──
 const FALTA = '#eb6263', SOBRA = '#338ced';
 
-/** Faltantes menos sobrantes de los conteos, mes por mes (barras hacia abajo = faltó). */
-export function cuadreMeses(meses, W = 560) {
+/** Barras por mes: hacia arriba azul (v > 0), hacia abajo rojo (v < 0). items: [{etiqueta, v, valor, detalle}] */
+function divergente(items, W, etiquetaSvg) {
   const H = 240, x0 = 52, x1 = W - 8, y0 = 16, y1 = H - 26, cero = (y0 + y1) / 2;
-  const svg = lienzo(W, H, 'Conteos mes por mes: faltó y sobró');
-  const tope = techo(Math.max(1, ...meses.map((m) => Math.abs(m.neto))));
+  const svg = lienzo(W, H, etiquetaSvg);
+  const tope = techo(Math.max(1, ...items.map((m) => Math.abs(m.v))));
   const alto = (v) => (Math.abs(v) / tope) * (cero - y0);
   for (const v of [tope, tope / 2, 0, -tope / 2, -tope]) {
     const y = cero - (v / tope) * (cero - y0);
     svg.append(s('line', { x1: x0, x2: x1, y1: y, y2: y, stroke: v === 0 ? '#48484A' : C.grilla, 'stroke-width': 1 }));
     svg.append(texto(x0 - 6, y + 4, v === 0 ? '$0' : (v > 0 ? '+' : '−') + pesosCorto(Math.abs(v)), { 'text-anchor': 'end' }));
   }
-  const paso = (x1 - x0) / Math.max(1, meses.length), ancho = Math.max(6, Math.min(30, paso - 6));
-  const peor = meses.reduce((a, m, i) => (m.neto > meses[a].neto ? i : a), 0);
-  meses.forEach((m, i) => {
-    const x = x0 + i * paso + (paso - ancho) / 2, a = alto(m.neto), falto = m.neto > 0;
-    svg.append(s('path', { d: barraV(x, cero - a, ancho, a), fill: falto ? FALTA : SOBRA, transform: falto ? `translate(0 ${2 * cero}) scale(1 -1)` : null }));
-    if (i % Math.ceil(meses.length / Math.max(3, Math.floor((x1 - x0) / 62))) === 0 || i === meses.length - 1) svg.append(texto(x + ancho / 2, H - 8, m.etiqueta, { 'text-anchor': 'middle' }));
-    if (i === peor && falto) svg.append(texto(x + ancho / 2, cero + a + 14, '−' + pesosCorto(m.neto), { 'text-anchor': 'middle', fill: C.tinta, 'font-weight': 600 }));
-    svg.append(zona({ x: x0 + i * paso, y: y0, width: paso, height: y1 - y0 }, m.etiqueta, (falto ? 'Faltó ' : 'Sobró ') + pesos(Math.abs(m.neto)), `Faltantes ${pesos(m.faltante)} · sobrantes ${pesos(m.sobrante)}`));
+  const paso = (x1 - x0) / Math.max(1, items.length), ancho = Math.max(6, Math.min(30, paso - 6));
+  const peor = items.reduce((a, m, i) => (m.v < items[a].v ? i : a), 0);
+  items.forEach((m, i) => {
+    const x = x0 + i * paso + (paso - ancho) / 2, a = alto(m.v), abajo = m.v < 0;
+    svg.append(s('path', { d: barraV(x, cero - a, ancho, a), fill: abajo ? FALTA : SOBRA, transform: abajo ? `translate(0 ${2 * cero}) scale(1 -1)` : null }));
+    if (i % Math.ceil(items.length / Math.max(3, Math.floor((x1 - x0) / 62))) === 0 || i === items.length - 1) svg.append(texto(x + ancho / 2, H - 8, m.etiqueta, { 'text-anchor': 'middle' }));
+    if (i === peor && abajo) svg.append(texto(x + ancho / 2, cero + a + 14, '−' + pesosCorto(Math.abs(m.v)), { 'text-anchor': 'middle', fill: C.tinta, 'font-weight': 600 }));
+    svg.append(zona({ x: x0 + i * paso, y: y0, width: paso, height: y1 - y0 }, m.etiqueta, m.valor, m.detalle));
   });
   return svg;
+}
+
+/** Faltantes menos sobrantes de los conteos, mes por mes (barras hacia abajo = faltó). */
+export function cuadreMeses(meses, W = 560) {
+  return divergente(meses.map((m) => ({ etiqueta: m.etiqueta, v: -m.neto, valor: (m.neto > 0 ? 'Faltó ' : 'Sobró ') + pesos(Math.abs(m.neto)), detalle: `Faltantes ${pesos(m.faltante)} · sobrantes ${pesos(m.sobrante)}` })), W, 'Conteos mes por mes: faltó y sobró');
+}
+
+/** Lo que quedó cada mes (resultado real): arriba quedó, abajo se perdió. */
+export function resultadoMeses(cuentas, W = 560) {
+  const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  return divergente(cuentas.map((c) => ({
+    etiqueta: `${MES[+c.mes.slice(5, 7) - 1]} ${c.mes.slice(2, 4)}`, v: c.resultadoReal,
+    valor: (c.resultadoReal >= 0 ? 'Quedó ' : 'Se perdió ') + pesos(Math.abs(c.resultadoReal)),
+    detalle: `Ventas ${pesos(c.ventas)} · gastos ${pesos(c.gastos.total)}${c.totalPendiente ? ` · sin anotar ${pesos(c.totalPendiente)}` : ''}`,
+  })), W, 'Lo que quedó cada mes');
 }
 
 /** Falta y sobra por tipo (esencias, envases, originales). */
