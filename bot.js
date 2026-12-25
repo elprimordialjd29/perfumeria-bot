@@ -704,7 +704,7 @@ async function postIniciar() {
         await db.guardarConfig('autoprueba_hecha', process.env.AUTOPRUEBA);
         await lanzarAutoprueba(process.env.AUTOPRUEBA_AVISAR === '1' ? ADMIN_ID : null);
       } catch (e) { console.error('🧪 Autoprueba al arrancar:', e.message); }
-    }, 90000);
+    }, 8 * 60000); // después del histórico y de dejar listas las cuentas (a los 4 min): así mide cada informe y no la fila
   }
 
   // Conectar notificador → monitor-pos puede enviar mensajes Y fotos al admin

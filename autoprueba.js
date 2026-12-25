@@ -32,7 +32,20 @@ const OPCIONES = [
   ['59', 'Pérdidas en conteos'],   ['60', 'Diccionario'],
 ];
 
-const MALO = /❌|no pude|error|undefined|NaN|\[object Object\]|timeout/i;
+// Señales de que el informe salió mal. «NaN» va con mayúsculas exactas y como palabra suelta
+// («fiNANzas» no es un número roto); «Error:» solo con dos puntos, porque los informes citan
+// notas reales de VectorPOS como «Motivo: error de conexión».
+const MALO = /❌|no pude|\bundefined\b|\[object Object\]|timeout|\berror:/i;
+const NAN = /\bNaN\b/;
+
+/** Devuelve el pedazo de texto que parece un fallo, o null si el informe se ve bien. */
+function pareceMalo(txt) {
+  for (const re of [MALO, NAN]) {
+    const m = String(txt || '').match(new RegExp(`.{0,60}(${re.source}).{0,60}`, re.flags));
+    if (m) return m[0].replace(/\s+/g, ' ');
+  }
+  return null;
+}
 
 function textoDe(r) {
   if (r == null) return '';
@@ -70,7 +83,7 @@ async function correr(procesar, progreso) {
     if (err) { estado = '❌'; motivo = err; }
     else if (!txt.trim()) { estado = '❌'; motivo = 'respuesta vacía'; }
     else if (r?.tipo === 'fotos' && !(r.fotos?.length)) { estado = '❌'; motivo = 'sin gráficas'; }
-    else if (MALO.test(txt)) { estado = '⚠️'; motivo = (txt.match(new RegExp(`.{0,60}(${MALO.source}).{0,60}`, 'i')) || [''])[0].replace(/\s+/g, ' '); }
+    else if (pareceMalo(txt)) { estado = '⚠️'; motivo = pareceMalo(txt); }
     else if (seg > 90) { estado = '🐢'; motivo = `lento (${seg} s)`; }
     resultados.push({ op, nombre, estado, seg, motivo });
     console.log(`🧪 ${estado} [${op}] ${nombre} — ${seg}s${motivo ? ' — ' + motivo : ''}`);
@@ -88,4 +101,4 @@ async function correr(procesar, progreso) {
   return { resultados, resumen };
 }
 
-module.exports = { correr, OPCIONES };
+module.exports = { correr, OPCIONES, pareceMalo };
