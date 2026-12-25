@@ -38,6 +38,10 @@ const INFORMES = {
   '30': 'Esencias unisex', '18': 'Envases', '19': 'Originales', '21': 'Restock (qué comprar)',
   '25': 'Faltantes', '26': 'Balance crítico', '22': 'Gastos del mes',
   '23': 'Checklist redes hoy', '24': 'Plan de redes de la semana',
+  // Contador y auditor (los mismos números del menú de Telegram, ver diccionario.js)
+  '50': '¿Cómo voy?', '51': 'Cuenta del mes', '52': 'Pendientes por anotar', '53': 'Mi inversión',
+  '54': 'Auditoría', '55': 'Auditoría completa', '56': 'Cuadre de inventario', '57': 'Pérdida por producto',
+  '58': 'Descuadre por producto', '59': 'Pérdidas en los conteos', '60': 'Diccionario de Chu',
 };
 const GRAFICAS = ['tablero', 'ventas', 'comparativo', 'cajeros', 'pagos', 'horas', 'semana'];
 
@@ -105,7 +109,14 @@ function aPartes(r) {
     if (r.texto) out.textos.push(r.texto);
   } else if (r.texto) out.textos.push(r.texto);
   if (typeof r === 'object' && r.voz) out.voz = r.voz;
+  if (typeof r === 'object' && r.documento?.buffer) out.documento = { base64: Buffer.from(r.documento.buffer).toString('base64'), nombre: r.documento.nombre, tipo: r.documento.contentType };
   return out;
+}
+
+/** Espera la promesa hasta `ms`; si no alcanza, { pendiente: true } (la promesa sigue y deja el informe guardado). */
+function conEspera(promesa, ms) {
+  let t;
+  return Promise.race([promesa, new Promise(r => { t = setTimeout(() => r({ pendiente: true }), ms); })]).finally(() => clearTimeout(t));
 }
 
 // ── Registros en vivo: Chu guarda en VectorPOS por detrás y la página va viendo los pasos ──
@@ -237,7 +248,9 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
       if (req.query.fresco !== '1' && guardado && Date.now() - guardado.ts < vigenciaInforme(op)) {
         return res.json({ ...guardado.datos, edadSeg: Math.round((Date.now() - guardado.ts) / 1000) });
       }
-      res.json({ ...(await sacarInforme(agente, op)), edadSeg: 0 });
+      // Los informes largos (pérdida, descuadre: ~2 min la primera vez) responden «pendiente» y la página vuelve a preguntar
+      const r = await conEspera(sacarInforme(agente, op), 25000);
+      res.json(r.pendiente ? r : { ...r, edadSeg: 0 });
     } catch (e) {
       console.error('🌐 Panel informe:', e.message);
       res.status(503).json({ error: 'No pude sacar ese informe ahora. Intenta en un minuto.' });
@@ -466,4 +479,4 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
   console.log(`🌐 API del panel web lista en /api/panel (orígenes: ${ORIGENES.join(', ')})`);
 }
 
-module.exports = { montar, INFORMES, GRAFICAS, vigenciaInforme };
+module.exports = { montar, INFORMES, GRAFICAS, vigenciaInforme, aPartes, conEspera };

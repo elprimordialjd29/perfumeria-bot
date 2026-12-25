@@ -14,6 +14,7 @@ const SECCIONES = [
   ['ventas', 'Ventas'],
   ['inventario', 'Inventario'],
   ['caja', 'Gastos y caja'],
+  ['auditor', 'Contador y auditor'],
 ];
 const INFORMES = {
   ventas: [
@@ -46,6 +47,26 @@ const INFORMES = {
     ['23', 'Redes: checklist de hoy', 'Publicaciones del día'],
     ['24', 'Redes: plan de la semana', ''],
   ],
+  // Los mismos números del menú de Telegram (diccionario.js en el bot)
+  cuentas: [
+    ['50', '¿Cómo voy?', 'Metas del día y del mes, lo que se acaba'],
+    ['51', 'Cuenta del mes', 'Ganancia real, gastos fijos y equilibrio'],
+    ['52', 'Pendientes por anotar', 'Sueldos, arriendo y pagos que faltan en VectorPOS'],
+    ['53', 'Mi inversión', 'Lo que has puesto de tu bolsillo'],
+  ],
+  auditoria: [
+    ['54', 'Auditoría', 'Lo que no cuadra, cada cosa con su solución'],
+    ['55', 'Auditoría completa', 'Todos los hallazgos, sin recortar'],
+  ],
+  perdidas: [
+    ['56', 'Cuadre de inventario', 'Ventas, compras e inventario desde la primera venta'],
+    ['57', 'Pérdida por producto', 'Lo que faltó en los conteos, con su valor y Excel'],
+    ['58', 'Descuadre por producto', 'Todo lo que no cruza, producto por producto'],
+    ['59', 'Pérdidas en los conteos', 'Faltantes y sobrantes de cada conteo'],
+  ],
+  ayuda: [
+    ['60', 'Diccionario de Chu', 'Todo lo que le puedes preguntar'],
+  ],
 };
 const CLAVE_CACHE = 'chu_metricas_v1';
 
@@ -75,7 +96,7 @@ export async function vistaReportes(h, avisar) {
   // ── Secciones ──
   for (const [clave, nombre] of SECCIONES) {
     pestanas.append(h('button', { type: 'button', role: 'tab', id: `tab-${clave}`, 'aria-controls': `panel-${clave}`, class: 'segmento',
-      onclick: () => elegir(clave) }, clave === 'caja' ? ['Gastos', h('span', { class: 'solo-ancho' }, ' y caja')] : nombre));
+      onclick: () => elegir(clave) }, clave === 'caja' ? ['Gastos', h('span', { class: 'solo-ancho' }, ' y caja')] : clave === 'auditor' ? ['Contador', h('span', { class: 'solo-ancho' }, ' y auditor')] : nombre));
     paneles[clave] = h('section', { role: 'tabpanel', id: `panel-${clave}`, 'aria-labelledby': `tab-${clave}`, class: 'panel-seccion' });
   }
   pestanas.addEventListener('keydown', (ev) => {
@@ -94,6 +115,13 @@ export async function vistaReportes(h, avisar) {
       tab.tabIndex = k === clave ? 0 : -1;
       paneles[k].hidden = k !== clave;
     }
+    // En el celular la barra se desliza: que la sección elegida quede a la vista
+    requestAnimationFrame(() => {
+      const tab = pestanas.querySelector(`#tab-${clave}`);
+      if (!tab || pestanas.scrollWidth <= pestanas.clientWidth) return;
+      const b = pestanas.getBoundingClientRect(), r = tab.getBoundingClientRect();
+      pestanas.scrollLeft += r.left - b.left - (b.width - r.width) / 2;
+    });
     dibujarGraficas();
     periodo?.dibujar();
     if (clave === 'decisiones') decisiones.cargar();
@@ -125,6 +153,12 @@ export async function vistaReportes(h, avisar) {
   paneles.ventas.append(graficasVentas, h('h2', { class: 'subtitulo' }, 'Informes de ventas'), tarjetasInformes(INFORMES.ventas));
   paneles.inventario.append(h('p', { class: 'nota' }, 'El inventario se lee completo de VectorPOS y queda listo 10 minutos para todos los informes de esta sección.'), tarjetasInformes(INFORMES.inventario));
   paneles.caja.append(tarjetasInformes(INFORMES.caja));
+  paneles.auditor.append(
+    h('p', { class: 'nota' }, 'Lo mismo que Chu te responde en Telegram. La primera vez que se lee todo VectorPOS tarda unos 2 minutos.'),
+    h('h2', { class: 'subtitulo' }, 'Cuentas y finanzas'), tarjetasInformes(INFORMES.cuentas),
+    h('h2', { class: 'subtitulo' }, 'Auditoría'), tarjetasInformes(INFORMES.auditoria),
+    h('h2', { class: 'subtitulo' }, 'Inventario y pérdidas'), tarjetasInformes(INFORMES.perdidas),
+    h('h2', { class: 'subtitulo' }, 'Ayuda'), tarjetasInformes(INFORMES.ayuda));
   const decisiones = montarDecisiones(h);
   paneles.decisiones.append(decisiones.vista);
 
@@ -232,7 +266,7 @@ export async function vistaReportes(h, avisar) {
   }
 
   // ── Informes ──
-  async function abrirInforme(op, nombre, fresco = false) {
+  async function abrirInforme(op, nombre, fresco = false, intento = 0) {
     const cuerpo = h('div', { class: 'informe-cuerpo', 'aria-live': 'polite' },
       h('div', { class: 'cargando-informe' }, h('span', { class: 'punto girando', 'aria-hidden': 'true' }),
         h('span', {}, 'Consultando VectorPOS… un informe nuevo tarda entre 10 y 60 segundos.')));
@@ -244,20 +278,39 @@ export async function vistaReportes(h, avisar) {
       cuerpo, pie);
     if (!dialogo.open) dialogo.showModal();
     try {
-      const r = await (await pedirBot(`/api/panel/informe/${op}${fresco ? '?fresco=1' : ''}`)).json();
+      const r = await (await pedirBot(`/api/panel/informe/${op}${fresco && !intento ? '?fresco=1' : ''}`)).json();
       if (!dialogo.open) return;
+      // Informe largo: Chu sigue leyendo VectorPOS por detrás; se vuelve a preguntar (hasta ~5 min)
+      if (r.pendiente) {
+        if (intento >= 30) throw new Error('VectorPOS está tardando mucho. Intenta en unos minutos.');
+        cuerpo.querySelector('.cargando-informe span:last-child')?.replaceChildren('Chu sigue leyendo VectorPOS… los informes largos tardan unos 2 minutos la primera vez.');
+        setTimeout(() => { if (dialogo.open) abrirInforme(op, nombre, fresco, intento + 1); }, 8000);
+        return;
+      }
       const hijos = [];
+      if (r.documento) hijos.push(botonDescarga(r.documento));
       for (const img of r.imagenes || []) hijos.push(h('img', { class: 'grafica-img', src: `data:image/png;base64,${img.png}`, alt: nombre }), informeBonito(h, img.texto));
       for (const t of r.textos || []) hijos.push(informeBonito(h, t));
       cuerpo.replaceChildren(...(hijos.length ? hijos : [h('p', { class: 'nada' }, 'El informe llegó vacío.')]));
       // «Ventas de hoy» leyó la caja abierta: la tarjeta «Hoy» se pone al día con esa misma cifra
       if (op === '1') cargar();
       pie.replaceChildren(`Generado ${haceCuanto(r.edadSeg)}`,
-        r.edadSeg > 30 ? h('button', { type: 'button', class: 'enlace', onclick: () => abrirInforme(op, nombre, true) }, 'Traer de nuevo') : null);
+        ...(r.edadSeg > 30 ? [' · ', h('button', { type: 'button', class: 'enlace', onclick: () => abrirInforme(op, nombre, true) }, 'Traer de nuevo')] : []));
     } catch (err) {
       cuerpo.replaceChildren(h('p', { class: 'error' }, err.message),
         h('button', { type: 'button', class: 'primario', onclick: () => abrirInforme(op, nombre) }, 'Reintentar'));
     }
+  }
+
+  function botonDescarga(d) {
+    const descargar = () => {
+      const bytes = Uint8Array.from(atob(d.base64), c => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: d.tipo || 'application/octet-stream' }));
+      const a = h('a', { href: url, download: d.nombre || 'informe.xlsx' });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+    return h('button', { type: 'button', class: 'secundario chico descarga-informe', onclick: descargar }, `⬇️ Descargar Excel (${d.nombre || 'informe.xlsx'})`);
   }
 
   const vista = h('div', { class: 'reportes' },
