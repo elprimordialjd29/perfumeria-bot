@@ -61,20 +61,30 @@ function auditar({ hoy, ventasDias = [], cierres = new Set(), gastos = [], anula
     `Si fue un solo pago, borra uno en VectorPOS › Compras › Gastos: hoy te sobran ${pesos(l[0].valor * (l.length - 1))} en gastos.`, l[0].valor * (l.length - 1)));
   for (const g of gastos) if (!String(g.proveedor || '').trim() && g.valor >= 100000) h.push(hallazgo(`gastosinprov|${g.fecha}|${g.valor}|${norm(g.concepto)}`, 'baja', `Gasto sin proveedor: ${g.concepto}`,
     `${pesos(g.valor)} el ${fechaCorta(g.fecha)} sin decir a quién se le pagó.`, 'Edita el gasto en VectorPOS y pon el proveedor, para saber a quién se le pagó.', g.valor));
-  // 3. Anulaciones
-  const claveA = a => `${a.fecha}|${a.hora}|${a.factura}|${a.producto}`;
+  // 3. Anulaciones: se agrupan por venta (una comanda con 6 productos es UNA anulación)
+  const ventasAnuladas = new Map();
   for (const a of anulaciones) {
-    if (a.valor >= 50000) h.push(hallazgo(`anul|${claveA(a)}`, 'alta', `Anulación grande: ${pesos(a.valor)}`,
-      `${a.tipo || 'Anulación'} de ${a.producto} (factura ${a.factura || '—'}) el ${fechaCorta(a.fecha)} por ${a.anulo}. Motivo: ${a.motivo || 'sin motivo'}.`,
-      `Confirma con ${a.anulo} que esa venta de verdad no se hizo y que el producto volvió al estante.`, a.valor));
-    if (a.anulo && !/admin/i.test(a.anulo)) h.push(hallazgo(`anulcaj|${claveA(a)}`, 'media', `${a.anulo} anuló una venta`,
-      `${a.tipo || 'Anulación'} de ${a.producto} por ${pesos(a.valor)} el ${fechaCorta(a.fecha)} a las ${String(a.hora).slice(0, 5)} (factura ${a.factura || '—'}). Motivo: ${a.motivo || 'sin motivo'}.`,
-      `Pregúntale a ${a.anulo} por esa factura. Lo más seguro: que solo el administrador pueda anular en VectorPOS.`, a.valor));
+    const k = `${a.fecha}|${a.factura || a.hora}|${a.anulo}`;
+    const v = ventasAnuladas.get(k) || { ...a, clave: k, valor: 0, productos: [] };
+    v.valor += a.valor; v.productos.push(a.producto); ventasAnuladas.set(k, v);
+  }
+  const queSe = v => (v.productos.length > 1 ? `${v.productos.length} productos (${v.productos.slice(0, 3).join(', ')}${v.productos.length > 3 ? '…' : ''})` : v.productos[0]);
+  for (const v of ventasAnuladas.values()) {
+    if (v.valor >= 50000) h.push(hallazgo(`anul|${v.clave}`, 'alta', `Anulación grande: ${pesos(v.valor)}`,
+      `${v.tipo || 'Anulación'} de ${queSe(v)} (factura ${v.factura || '—'}) el ${fechaCorta(v.fecha)} por ${v.anulo}. Motivo: ${v.motivo || 'sin motivo'}.`,
+      `Confirma con ${v.anulo} que esa venta de verdad no se hizo y que el producto volvió al estante.`, v.valor));
+    if (v.anulo && !/admin/i.test(v.anulo)) h.push(hallazgo(`anulcaj|${v.clave}`, 'media', `${v.anulo} anuló una venta`,
+      `${v.tipo || 'Anulación'} de ${queSe(v)} por ${pesos(v.valor)} el ${fechaCorta(v.fecha)} a las ${String(v.hora).slice(0, 5)} (factura ${v.factura || '—'}). Motivo: ${v.motivo || 'sin motivo'}.`,
+      `Pregúntale a ${v.anulo} por esa factura. Lo más seguro: que solo el administrador pueda anular en VectorPOS.`, v.valor));
   }
   const porDia = new Map();
-  for (const a of anulaciones) porDia.set(a.fecha, [...(porDia.get(a.fecha) || []), a]);
-  for (const [f, l] of porDia) if (l.length >= 5) h.push(hallazgo(`anuldia|${f}`, 'media', `${l.length} anulaciones el ${fechaCorta(f)}`,
-    `Se anularon ${pesos(l.reduce((t, a) => t + a.valor, 0))} en un solo día (lo normal son 1 o 2).`, 'Revisa Correcciones › Anulaciones de ese día: quién anuló, a qué hora y si el cliente se llevó algo.', l.reduce((t, a) => t + a.valor, 0)));
+  for (const v of ventasAnuladas.values()) porDia.set(v.fecha, [...(porDia.get(v.fecha) || []), v]);
+  for (const [f, l] of porDia) {
+    const normal = Math.max(1, mediana([...porDia].filter(([g]) => g !== f).map(([, x]) => x.length)));
+    if (l.length >= Math.max(5, 3 * normal)) h.push(hallazgo(`anuldia|${f}`, 'media', `${l.length} ventas anuladas el ${fechaCorta(f)}`,
+      `Se anularon ${pesos(l.reduce((t, a) => t + a.valor, 0))} en un solo día; lo normal es ${normal} ${normal === 1 ? 'venta anulada' : 'ventas anuladas'} en un día con anulaciones.`,
+      'Revisa Correcciones › Anulaciones de ese día: quién anuló, a qué hora y si el cliente se llevó algo.', l.reduce((t, a) => t + a.valor, 0)));
+  }
   const porMes = {};
   for (const a of anulaciones) { const m = a.fecha.slice(0, 7); porMes[m] = (porMes[m] || 0) + a.valor; }
   const meses = Object.keys(porMes).sort();
@@ -85,7 +95,9 @@ function auditar({ hoy, ventasDias = [], cierres = new Set(), gastos = [], anula
   });
   // 4. Cortesías y reversiones (regalos y devoluciones)
   const NOMBRE = { cortesias: ['Cortesía (regalo)', 'Confirma que tú autorizaste ese regalo; si no, pregunta a quien lo hizo.'], reversiones: ['Reversión de venta', 'Confirma que el cliente devolvió el producto y que la plata salió de la caja.'] };
+  const facturasAnuladas = new Set(anulaciones.map(a => String(a.factura || '')).filter(Boolean));
   for (const [tipo, l] of Object.entries(extras)) for (const x of l || []) {
+    if (tipo === 'reversiones' && (x.valor < 50000 || String(x.detalle).split(' · ').some(p => facturasAnuladas.has(p.trim())))) continue;
     const [titulo, solucion] = NOMBRE[tipo] || [tipo, 'Revísalo en VectorPOS.'];
     h.push(hallazgo(`${tipo}|${x.fecha}|${norm(x.detalle)}|${x.valor}`, 'media', `${titulo} el ${fechaCorta(x.fecha.slice(0, 10))}`, `${x.detalle}${x.valor ? ` · ${pesos(x.valor)}` : ''}.`, solucion, x.valor));
   }
@@ -111,6 +123,10 @@ function filasGenericas(filas) {
   }));
 }
 
+const TIPOS = { anul: 'anulaciones grandes', anulcaj: 'anulaciones de cajero', anuldia: 'días con muchas anulaciones', anulmes: 'meses con muchas anulaciones',
+  gastodup: 'gastos repetidos', gastosinprov: 'gastos sin proveedor', cruce: 'ventas que no cruzan', ninguno: 'ventas sin medio de pago', descuento: 'descuentos altos',
+  cierre: 'días sin cierre', cortesias: 'cortesías', reversiones: 'reversiones', neg: 'saldos negativos', costo0: 'productos sin costo' };
+
 const nuevos = (hallazgos, vistos = []) => { const s = new Set(vistos); return hallazgos.filter(x => !s.has(x.clave)); };
 
 function textoAuditoria(hallazgos, { titulo = 'AUDITORÍA', max = 15, nota = '' } = {}) {
@@ -119,7 +135,11 @@ function textoAuditoria(hallazgos, { titulo = 'AUDITORÍA', max = 15, nota = '' 
   const resumen = ['alta', 'media', 'baja'].filter(cuenta).map(g => `${ICONO[g]} ${cuenta(g)}`).join(' · ');
   const l = [`🕵️ *${titulo}*`, `_${hallazgos.length} ${hallazgos.length === 1 ? 'cosa' : 'cosas'} para revisar · ${resumen}_`, ''];
   for (const x of hallazgos.slice(0, max)) l.push(`${ICONO[x.gravedad]} *${x.titulo}*`, x.detalle, `👉 ${x.solucion}`, '');
-  if (hallazgos.length > max) l.push(`_…y ${hallazgos.length - max} más: pídeme «auditoría completa» para verlas todas._`);
+  if (hallazgos.length > max) {
+    const por = {};
+    for (const x of hallazgos) { const k = TIPOS[x.clave.split('|')[0]] || x.clave.split('|')[0]; por[k] = (por[k] || 0) + 1; }
+    l.push(`_…y ${hallazgos.length - max} más: pídeme «auditoría completa» para verlas todas._`, `_Por tipo: ${Object.entries(por).map(([k, n]) => `${k}: ${n}`).join(' · ')}._`);
+  }
   if (nota) l.push(nota);
   return l.join('\n').trim();
 }

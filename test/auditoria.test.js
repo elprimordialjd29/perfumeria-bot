@@ -140,3 +140,40 @@ test('si el aviso no sale, no lo marca como avisado', async () => {
   await assert.rejects(revisar({ leer: async () => base({ gastos: [g, { ...g }], fallas: [] }), cargar: async () => guardado, guardar: async v => { guardado = v; }, notificar: async () => { throw new Error('sin red'); } }));
   assert.strictEqual(guardado, null);
 });
+
+test('una venta anulada con varios productos cuenta como una sola', () => {
+  const lineas = ['A', 'B', 'C', 'D', 'E', 'F'].map(p => anul({ producto: p, factura: '50', anulo: 'MOISES DE ALBA', valor: 5000 }));
+  const h = au.auditar(base({ anulaciones: lineas }));
+  assert.deepStrictEqual(claves(h), ['anulcaj|2026-12-10|50|MOISES DE ALBA']);
+  assert.match(h[0].detalle, /\$30\.000/);
+  assert.match(h[0].detalle, /6 productos/);
+});
+
+test('anulación grande se mide por venta (suma de sus productos)', () => {
+  const h = au.auditar(base({ anulaciones: [anul({ producto: 'A', factura: '9', valor: 30000 }), anul({ producto: 'B', factura: '9', valor: 30000 })] }));
+  assert.ok(claves(h).includes('anul|2026-12-10|9|Admin'));
+});
+
+test('muchas anulaciones: comparado con lo normal de la tienda, no con un número fijo', () => {
+  const normal = ['2026-12-01', '2026-12-02', '2026-12-03'].flatMap(f => [1, 2, 3].map(i => anul({ fecha: f, factura: f + i })));
+  const pico = [1, 2, 3, 4, 5, 6].map(i => anul({ fecha: '2026-12-09', factura: 'p' + i }));
+  const dosFacturasMuchasLineas = [1, 2, 3, 4, 5, 6].map(i => anul({ fecha: '2026-12-08', factura: i % 2 ? 'x' : 'y', producto: 'L' + i }));
+  const h = au.auditar(base({ anulaciones: [...normal, ...pico, ...dosFacturasMuchasLineas] }));
+  assert.deepStrictEqual(claves(h).filter(k => k.startsWith('anuldia')), []);
+  const fuerte = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => anul({ fecha: '2026-12-11', factura: 'f' + i }));
+  const h2 = au.auditar(base({ anulaciones: [...normal, ...fuerte] }));
+  assert.deepStrictEqual(claves(h2).filter(k => k.startsWith('anuldia')), ['anuldia|2026-12-11']);
+  assert.match(h2.find(x => x.clave === 'anuldia|2026-12-11').detalle, /lo normal es 3/);
+});
+
+test('reversiones: solo las grandes que no salen ya como anulación', () => {
+  const extras = { reversiones: [{ fecha: '2026-12-10', detalle: 'TAPA · 508 · ya facturado', valor: 25000 }, { fecha: '2026-12-10', detalle: 'KHAMRAH · 725 · mal facturado', valor: 220000 }, { fecha: '2026-12-12', detalle: 'SAUVAGE · 801 · cliente devolvió', valor: 90000 }] };
+  const h = au.auditar(base({ extras, anulaciones: [anul({ factura: '725', valor: 220000 })] }));
+  assert.deepStrictEqual(claves(h).filter(k => k.startsWith('reversiones')), ['reversiones|2026-12-12|sauvage · 801 · cliente devolvio|90000']);
+});
+
+test('cuando hay muchos, el texto dice cuántos hay de cada tipo', () => {
+  const muchos = Array.from({ length: 20 }, (_, i) => ({ clave: (i % 2 ? 'anulcaj|' : 'gastodup|') + i, gravedad: 'media', titulo: 't', detalle: 'd', solucion: 's' }));
+  assert.match(au.textoAuditoria(muchos), /anulaciones de cajero: 10/);
+  assert.match(au.textoAuditoria(muchos), /gastos repetidos: 10/);
+});
