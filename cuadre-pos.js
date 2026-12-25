@@ -136,13 +136,18 @@ async function paqueteCuadre() {
   };
 }
 
-/** «pérdida por producto»: cada producto que falta, con cantidad, costo y valor, más el Excel. */
-async function paquetePerdida() {
+/** «pérdida por producto» (lo anotado en los conteos) o «descuadre por producto» (todo lo que no cruza), con el Excel. */
+async function paquetePerdida({ descuadre = false } = {}) {
   const v = await validacionDesdeInicio();
+  const C = require('./cuadre');
+  const texto = descuadre
+    ? C.textoPerdidaDetalle({ titulo: 'DESCUADRE PRODUCTO POR PRODUCTO', subtitulo: 'hoy contra stock anterior + compras − ventas − defectuosos', desde: v.b.desde, items: C.itemsDescuadre(v.b) })
+    : C.textoPerdidaDetalle({ titulo: 'PÉRDIDA PRODUCTO POR PRODUCTO', subtitulo: 'faltantes y sobrantes anotados en los conteos', desde: v.h.desde, items: [...v.h.faltantes, ...v.h.sobrantes] })
+      + `\n_Para ver todo lo que no cruza (también lo que se cambió en los conteos sin anotar la diferencia), pídeme «descuadre por producto»._`;
   const excel = await require('./cuadre-excel').excelCuadre(v.resumen, v.b);
   return {
-    tipo: 'paquete', texto: require('./cuadre').textoPerdidaDetalle(v.b), fotos: [],
-    documento: { buffer: excel, nombre: `perdida-por-producto-${v.resumen.hasta}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', caption: '📊 El detalle completo en Excel (hoja «Producto por producto»).' },
+    tipo: 'paquete', texto, fotos: [],
+    documento: { buffer: excel, nombre: `${descuadre ? 'descuadre' : 'perdida'}-por-producto-${v.resumen.hasta}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', caption: '📊 El detalle completo en Excel.' },
   };
 }
 

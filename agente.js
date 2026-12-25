@@ -473,10 +473,11 @@ async function procesarMensaje(texto, esAdmin = true) {
     if (cuentaMes.esPreguntaPendientes(t)) return await cp.textoPendientes().catch(falla);
     return await cp.paqueteCuenta(cuentaMes.mesDePregunta(t, require('./monitor-pos').fechaHoy())).catch(falla);
   }
-  if (require('./cuadre').esPreguntaPerdidaDetalle(t)) {
+  { const C = require('./cuadre'), descuadre = C.esPreguntaDescuadreDetalle(t);
+  if (descuadre || C.esPreguntaPerdidaDetalle(t)) {
     if (!esAdmin) return '⛔ Solo el administrador puede ver la pérdida de inventario.';
-    return await require('./cuadre-pos').paquetePerdida().catch(e => `❌ No pude leer VectorPOS para la pérdida: ${e.message}. Intenta en un minuto.`);
-  }
+    return await require('./cuadre-pos').paquetePerdida({ descuadre }).catch(e => `❌ No pude leer VectorPOS para la pérdida: ${e.message}. Intenta en un minuto.`);
+  } }
   if (require('./cuadre').esPreguntaCuadre(t)) {
     if (!esAdmin) return '⛔ Solo el administrador puede ver el cuadre de ventas, compras e inventario.';
     const cp = require('./cuadre-pos'), falla = e => `❌ No pude leer VectorPOS para el cuadre: ${e.message}. Intenta en un minuto.`;

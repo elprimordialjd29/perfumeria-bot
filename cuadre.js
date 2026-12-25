@@ -196,6 +196,7 @@ function armarHistoria({ movimientos = [], saldos = [], ventasProducto = [] }) {
     costoVendido: Math.round(filas.filter(f => f.fecha >= desde && es(f, VEN)).reduce((t, f) => t + f.costo, 0)),
     totalFaltante: Math.round(totalFaltante), totalSobrante: Math.round(totalSobrante),
     faltantes: [...porProducto.values()].filter(p => p.valor > 0).map(p => ({ ...p, cantidad: Math.round(p.cantidad * 10) / 10, valor: Math.round(p.valor) })).sort((x, y) => y.valor - x.valor),
+    sobrantes: [...porProducto.values()].filter(p => p.valor < 0).map(p => ({ ...p, cantidad: Math.round(p.cantidad * 10) / 10, valor: Math.round(p.valor) })).sort((x, y) => x.valor - y.valor),
     porMes: [...porMes.values()].sort((x, y) => x.mes.localeCompare(y.mes)).map(x => ({ mes: x.mes, faltante: Math.round(x.faltante), sobrante: Math.round(x.sobrante) })),
     raros,
     conteosNegativos: inv.filter(f => es(f, REG) && f.cantidad < 0).map(f => ({ nombre: f.nombre, cantidad: f.cantidad, unidad: unidad(f.codigo), fecha: f.fecha })),
@@ -308,33 +309,39 @@ function textoBalance(b) {
   return t;
 }
 
-/** La pérdida de inventario producto por producto, agrupada y con su valor; suma exacto el total. */
-function textoPerdidaDetalle(b) {
-  const tipo = p => (/original/i.test(p.nombre) ? 'originales' : p.unidad === 'gr' ? 'esencias' : 'envases');
+/** Una pérdida producto por producto, agrupada en envases, esencias y originales, con cantidad × costo = valor.
+ *  items: { nombre, unidad, cantidad, valor } — positivo falta, negativo sobra. Suma exacto el neto. */
+function textoPerdidaDetalle({ titulo, subtitulo = '', desde, items }) {
+  const tipo = p => (p.unidad === 'gr' ? 'esencias' : /original/i.test(p.nombre) ? 'originales' : 'envases');
   const cant = n => Math.abs(n).toLocaleString('es-CO', { maximumFractionDigits: 1 });
-  const faltan = b.productos.filter(p => p.valorAjuste < 0).sort((a, x) => a.valorAjuste - x.valorAjuste);
-  const sobran = b.productos.filter(p => p.valorAjuste > 0).sort((a, x) => x.valorAjuste - a.valorAjuste);
-  const suma = l => l.reduce((t, p) => t + Math.abs(p.valorAjuste), 0);
+  const unit = p => (p.cantidad ? Math.round(Math.abs(p.valor / p.cantidad)) : 0);
+  const faltan = items.filter(p => p.valor > 0).sort((a, x) => x.valor - a.valor);
+  const sobran = items.filter(p => p.valor < 0).sort((a, x) => a.valor - x.valor);
+  const suma = l => l.reduce((t, p) => t + Math.abs(p.valor), 0);
   const falta = suma(faltan), sobra = suma(sobran);
-  let t = `📉 *PÉRDIDA DE INVENTARIO, PRODUCTO POR PRODUCTO*\n_desde ${b.desde} · hoy contra stock anterior + compras − ventas − defectuosos · valorado al costo_\n\n`;
+  let t = `📉 *${titulo}*\n_desde ${desde}${subtitulo ? ` · ${subtitulo}` : ''} · valorado al costo_\n\n`;
   t += `🔴 Falta: *$${fp(falta)}* · 🟢 Sobra: *$${fp(sobra)}*\n📉 *Pérdida neta: $${fp(falta - sobra)}*\n`;
-  for (const [k, titulo] of [['envases', '🧴 *ENVASES*'], ['esencias', '💧 *ESENCIAS*'], ['originales', '🎁 *ORIGINALES*']]) {
+  for (const [k, nombre] of [['envases', '🧴 *ENVASES*'], ['esencias', '💧 *ESENCIAS*'], ['originales', '🎁 *ORIGINALES*']]) {
     const l = faltan.filter(p => tipo(p) === k);
     if (!l.length) continue;
-    t += `\n${titulo} — falta *$${fp(suma(l))}*\n`;
-    l.forEach((p, i) => { t += `${i + 1}. ${p.nombre} — ${cant(p.ajuste)} ${p.unidad} × $${fp(p.costoUnidad)} = *$${fp(-p.valorAjuste)}*\n`; });
+    t += `\n${nombre} — falta *$${fp(suma(l))}*\n`;
+    l.forEach((p, i) => { t += `${i + 1}. ${p.nombre} — ${cant(p.cantidad)} ${p.unidad} × $${fp(unit(p))} = *$${fp(p.valor)}*\n`; });
   }
   if (sobran.length) {
     t += `\n🟢 *LO QUE SOBRA* (se resta de la pérdida) — *$${fp(sobra)}*\n`;
-    sobran.slice(0, 10).forEach(p => { t += `• ${p.nombre} — +${cant(p.ajuste)} ${p.unidad} = $${fp(p.valorAjuste)}\n`; });
-    if (sobran.length > 10) t += `_…y ${sobran.length - 10} más (en el Excel van todos)_\n`;
+    sobran.forEach(p => { t += `• ${p.nombre} — +${cant(p.cantidad)} ${p.unidad} = $${fp(-p.valor)}\n`; });
   }
   return t;
 }
 
+/** El descuadre completo (hoy contra lo que debería haber), en la misma forma. */
+const itemsDescuadre = b => b.productos.filter(p => p.valorAjuste).map(p => ({ nombre: p.nombre, unidad: p.unidad, cantidad: -p.ajuste, valor: -p.valorAjuste }));
+
+const esPreguntaDescuadreDetalle = t => /descuadr\w*\s+(por\s+producto|discriminad|detallad)|(detalle|desglose)\s+del\s+descuadr|discrimina\w*\s+(el\s+)?descuadr/i.test(String(t || ''));
+
 const esPreguntaPerdidaDetalle = t => {
   const x = String(t || '').toLowerCase();
-  if (/conteo/.test(x)) return false;
+  if (/conteo|descuadr/.test(x)) return false;
   return /(p[eé]rdida|faltante)s?\s+(de\s+inventario\s+)?(por|producto\s+por)\s+producto|discrimin|desglos|detalle\s+de\s+la\s+p[eé]rdida|de\s+d[oó]nde\s+sale\s+la\s+p[eé]rdida|qu[eé]\s+productos\s+faltan/.test(x);
 };
 
@@ -409,4 +416,4 @@ function esPreguntaCuadre(t) {
     || new RegExp(`no\\s+cruza.*${COSAS}|${COSAS}.*no\\s+cruza`).test(x);
 }
 
-module.exports = { textoPerdidaDetalle, esPreguntaPerdidaDetalle, costosVendidos, armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, resumenCuadre, esPreguntaCuadre };
+module.exports = { textoPerdidaDetalle, itemsDescuadre, esPreguntaPerdidaDetalle, esPreguntaDescuadreDetalle, costosVendidos, armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, resumenCuadre, esPreguntaCuadre };
