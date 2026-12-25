@@ -177,3 +177,8 @@ test('cuando hay muchos, el texto dice cuántos hay de cada tipo', () => {
   assert.match(au.textoAuditoria(muchos), /anulaciones de cajero: 10/);
   assert.match(au.textoAuditoria(muchos), /gastos repetidos: 10/);
 });
+
+test('«no cruza» del inventario es el cuadre, no la auditoría', () => {
+  for (const t of ['qué no cruza en el inventario', 'las esencias no cruzan', 'no cuadra el inventario de envases']) assert.ok(!au.esPreguntaAuditoria(t), t);
+  assert.ok(au.esPreguntaAuditoria('qué no cruza'));
+});

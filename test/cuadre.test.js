@@ -62,3 +62,12 @@ test('esPreguntaCuadre: reconoce el cuadre de ventas, compras e inventario, no e
   for (const t of ['cuadre de caja', 'caja de hoy', 'ventas de hoy', 'inventario de esencias'])
     assert.equal(esPreguntaCuadre(t), false, t);
 });
+
+test('esPreguntaCuadre: también «descuadre», «cuánto falta en esencias», «faltante de envases», «qué no cruza»', () => {
+  const { esPreguntaCuadre } = require('../cuadre');
+  for (const t of ['descuadre de inventario', 'muéstrame el descuadre', 'cuánto falta en esencia', 'cuánto falta en esencias', 'faltante de envases', 'faltante de inventario',
+    'qué no cruza en el inventario', 'las esencias no cruzan', 'cuánto me falta de envases', 'faltantes de esencias y envases', 'sobrante de envases'])
+    assert.equal(esPreguntaCuadre(t), true, t);
+  for (const t of ['faltantes críticos', 'faltantes en los conteos', 'faltantes del inventario físico', 'qué esencias se están acabando', 'inventario de envases', 'ventas no cruzan con los pagos'])
+    assert.equal(esPreguntaCuadre(t), false, t);
+});

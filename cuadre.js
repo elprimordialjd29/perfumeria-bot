@@ -372,7 +372,11 @@ function resumenCuadre(h, b, { hasta }) {
 function esPreguntaCuadre(t) {
   const x = String(t || '').toLowerCase();
   if (/caja/.test(x)) return false;
-  return /\bcuadr(e|a|an|en|ar)\b/.test(x) || /diferencias?\b.*(compras?|inventario|ventas?)/.test(x);
+  if (/conteo|f[ií]sico|cr[ií]tico/.test(x)) return false; // esos son las pérdidas de los conteos y el balance urgente
+  const COSAS = '(esencias?|envases?|inventario|originales?|mercanc[ií]a)';
+  return /\bcuadr(e|a|an|en|ar)\b/.test(x) || /descuadr/.test(x) || /diferencias?\b.*(compras?|inventario|ventas?)/.test(x)
+    || new RegExp(`(falt|sobr)(a|an|ante|antes|e)?\\s+(me\\s+)?(de|en)\\s+(el\\s+|la\\s+|las\\s+|los\\s+)?${COSAS}`).test(x)
+    || new RegExp(`no\\s+cruza.*${COSAS}|${COSAS}.*no\\s+cruza`).test(x);
 }
 
 module.exports = { costosVendidos, armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, resumenCuadre, esPreguntaCuadre };

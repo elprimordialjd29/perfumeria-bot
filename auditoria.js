@@ -144,6 +144,6 @@ function textoAuditoria(hallazgos, { titulo = 'AUDITORÍA', max = 15, nota = '' 
   return l.join('\n').trim();
 }
 
-const esPreguntaAuditoria = t => /audit|no cuadra|no cruza|anomal[ií]a|cosas?\s+(raras|extra[ñn]as)|revisa\s+todo|qu[eé]\s+(est[aá]|hay)\s+mal|errores\s+(del?\s+)?(sistema|pos|vectorpos)/i.test(String(t || ''));
+const esPreguntaAuditoria = t => !/esencia|envase|inventario|mercanc/i.test(String(t || '')) && /audit|no cuadra|no cruza|anomal[ií]a|cosas?\s+(raras|extra[ñn]as)|revisa\s+todo|qu[eé]\s+(est[aá]|hay)\s+mal|errores\s+(del?\s+)?(sistema|pos|vectorpos)/i.test(String(t || ''));
 
 module.exports = { filasGenericas, filasVentasDia, auditar, nuevos, textoAuditoria, esPreguntaAuditoria, num };
