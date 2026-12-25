@@ -40,12 +40,41 @@ test('cuenta del mes: agrupa gastos del mes y saca margen y resultado', () => {
   assert.equal(c.cerrado, true);
 });
 
-test('pendientes: el sueldo de Michell que falta anotar se resta en el resultado real', () => {
+test('mes cerrado: el sueldo de Michell que no está en VectorPOS lo pagó el dueño de su bolsillo', () => {
   const c = noviembre();
-  const m = c.pendientes.find(p => p.quien === 'Michell');
-  assert.equal(m.falta, 520000);
+  assert.equal(c.pendientes.some(p => p.quien === 'Michell'), false);
+  const m = c.deTuBolsillo.find(b => b.quien === 'Michell');
+  assert.equal(m.valor, 520000);
+  assert.equal(m.tipo, 'gasto');
   assert.equal(c.pendientes.some(p => p.quien === 'Arriendo'), false);
   assert.equal(c.resultadoReal, c.resultadoAnotado - 520000);
+  assert.equal(c.plataTuya, 520000);
+});
+
+test('aguinaldos y compra pagados de tu bolsillo en diciembre', () => {
+  const aportes = [
+    { mes: '2026-12', quien: 'Michell', concepto: 'Aguinaldo', valor: 500000, tipo: 'gasto' },
+    { mes: '2026-12', quien: 'Moisés', concepto: 'Aguinaldo', valor: 500000, tipo: 'gasto' },
+    { mes: '2026-12', quien: 'CALEÑO PROVEEDOR', concepto: 'Compra de esencias y envases', valor: 2215320, tipo: 'compra' },
+    { mes: '2026-11', quien: 'Otro', concepto: 'otro mes', valor: 999, tipo: 'gasto' },
+  ];
+  const c = armarCuentaMes({ mes: '2026-12', hoy: '2026-12-25', ventas: 4644000, costoVendido: 1590620, gastos: [G('2026-12-15', 'ARRENDAMIENTO', 1474000)], aportes });
+  // mes en curso: Michell sigue pendiente (falta anotar o pagar)
+  assert.equal(c.pendientes.find(p => p.quien === 'Michell').falta, 1000000);
+  assert.equal(c.gastosBolsillo, 1000000);              // los aguinaldos son gasto
+  assert.equal(c.plataTuya, 1000000 + 2215320);          // la compra es plata tuya pero no gasto (queda en inventario)
+  assert.equal(c.resultadoReal, c.resultadoAnotado - 1000000 - 1000000);
+  const t = textoCuentaMes(c);
+  assert.match(t, /bolsillo/i);
+  assert.match(t, /Aguinaldo/);
+  assert.match(t, /2\.215\.320/);
+});
+
+test('los aportes de diciembre 2026 están registrados (aguinaldos y compra de noviembre)', () => {
+  const { APORTES } = require('../cuenta-mes');
+  const dic = APORTES.filter(a => a.mes === '2026-12');
+  assert.equal(dic.filter(a => /aguinaldo/i.test(a.concepto)).reduce((t, a) => t + a.valor, 0), 1000000);
+  assert.ok(dic.some(a => a.tipo === 'compra' && a.valor === 2215320));
 });
 
 test('Moisés: se compara con sus días como cajero a $60.000, sin sumarlo como pendiente', () => {
@@ -150,15 +179,15 @@ test('lo que falta: pagos sin anotar, para corregir, productos sin contar y merm
     ultimoConteo: { 'ALCOHOL': '2025-11-13', 'CONTADO HOY': '2026-12-20', 'OMBRE NOMADE': '2026-12-20' },
   });
   const grupo = (t) => p.grupos.find(g => g.clave === t);
-  assert.equal(grupo('pagos').total, 600000); // solo la diferencia de Michell en octubre
-  assert.match(grupo('pagos').items[0].texto, /octubre/);
+  // octubre ya cerró: lo que falta de Michell lo pagó el dueño, no es algo por arreglar
+  assert.equal(grupo('pagos').total, 0);
+  assert.equal(cuentas[0].deTuBolsillo[0].valor, 600000);
   assert.equal(grupo('corregir').items.length, 1);
   assert.deepEqual(grupo('contar').items.map(i => i.nombre), ['ALCOHOL', 'YARA ORIGINAL']);
   assert.match(grupo('contar').items[1].texto, /nunca/);
   assert.deepEqual(grupo('merma').items.map(i => i.nombre), ['OMBRE NOMADE']);
   const t = textoPendientes(p);
   assert.match(t, /LO QUE FALTA/);
-  assert.match(t, /Michell/);
   assert.match(t, /ALCOHOL/);
 });
 
@@ -171,7 +200,7 @@ test('gráfica: lo que quedó cada mes en PNG', async () => {
 test('Excel de cuentas: mes por mes y lo que falta', async () => {
   const ExcelJS = require('exceljs');
   const { excelCuentas } = require('../cuadre-excel');
-  const lista = [noviembre()];
+  const lista = [noviembre(), armarCuentaMes({ mes: '2026-12', hoy: '2026-12-25', ventas: 1, gastos: [] })];
   const p = listaPendientes({ cuentas: lista, hoy: '2026-12-25', corregir: [], productos: [], ultimoConteo: {} });
   const buf = await excelCuentas(lista, p);
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
@@ -181,6 +210,9 @@ test('Excel de cuentas: mes por mes y lo que falta', async () => {
   assert.equal(ws.getRow(2).getCell(2).value, 2633250);
   const ultima = ws.getRow(2).values.slice(-1)[0];
   assert.equal(ultima, noviembre().resultadoReal);
+  const titulos = ws.getRow(1).values;
+  assert.ok(titulos.includes('De tu bolsillo (gasto)') && titulos.includes('Plata tuya'));
+  assert.equal(ws.getRow(2).getCell(titulos.indexOf('Plata tuya')).value, 520000);
   assert.equal(wb.getWorksheet('Lo que falta').getRow(2).getCell(1).value, 'Pagos sin anotar o anotados de más');
 });
 
@@ -227,4 +259,13 @@ test('auditoría: costo absurdo del alcohol ($800 el gr) se corrige con el costo
   assert.equal(r.correcciones[0].despues, 1620);
   const c = armarCuentaMes({ mes: '2025-12', hoy: '2026-12-25', ventas: 100000, gastos: [], ...r });
   assert.ok(c.avisos.some(a => /ALCOHOL/.test(a) && /corregido/i.test(a)));
+});
+
+test('total de plata tuya desde el inicio', () => {
+  const { totalBolsillo } = require('../cuenta-mes');
+  const c = [noviembre(), armarCuentaMes({ mes: '2026-12', hoy: '2026-12-25', ventas: 1, gastos: [] })];
+  const t = totalBolsillo(c);
+  assert.equal(t.total, 520000 + 1000000 + 2215320);
+  assert.equal(t.gastos, 520000 + 1000000);
+  assert.equal(t.compras, 2215320);
 });

@@ -87,7 +87,8 @@ async function excelCuentas(lista, pendientes) {
     { t: 'Días Moisés', k: 'diasMoises', w: 11 }, { t: 'Otra nómina', k: 'nominaOtro', f: PESOS }, { t: 'Arriendo y adm.', k: 'arriendo', f: PESOS, w: 16 },
     { t: 'Otros gastos', k: 'otros', f: PESOS }, { t: 'Faltantes inventario', k: 'faltanteNeto', f: PESOS, w: 19 },
     { t: 'Resultado con lo anotado', k: 'resultadoAnotado', f: PESOS, w: 22 }, { t: 'Pagos fijos sin anotar', k: 'totalPendiente', f: PESOS, w: 21 },
-    { t: 'Resultado real', k: 'resultadoReal', f: PESOS, w: 16 },
+    { t: 'De tu bolsillo (gasto)', k: 'gastosBolsillo', f: PESOS, w: 20 },
+    { t: 'Plata tuya', k: 'plataTuya', f: PESOS, w: 14 }, { t: 'Resultado real', k: 'resultadoReal', f: PESOS, w: 16 },
   ], lista.map(c => ({ ...c, ...c.gastos, diasMoises: c.moises.dias, mes: c.cerrado ? c.mes : `${c.mes} (al día ${c.dias})` })));
   const filas = [];
   for (const g of pendientes.grupos) for (const i of g.items) filas.push({ grupo: g.titulo, detalle: i.texto, valor: i.valor ?? null });

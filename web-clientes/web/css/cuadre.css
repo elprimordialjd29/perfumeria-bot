@@ -39,3 +39,5 @@
 .total-grupo { color: var(--acento); font-family: var(--texto); font-size: 1rem; }
 .mas { padding: .6rem .85rem; text-align: left; }
 .grupo-falta { display: grid; gap: .5rem; }
+.cuentas .kpi-valor { white-space: nowrap; font-size: clamp(1.15rem, 5.4vw, 1.9rem); }
+@media (max-width: 899px) { .cuentas .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; } }

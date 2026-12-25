@@ -77,9 +77,10 @@ async function paqueteCuenta(mes) {
   const foto = await require('./graficas').dibujarResultado(lista.filter(x => x.mes >= PRIMER_MES_COMPLETO));
   const excel = await require('./cuadre-excel').excelCuentas(lista, p);
   const total = p.grupos.reduce((t, g) => t + g.items.length, 0);
+  const bolsillo = cm.totalBolsillo(lista.filter(x => x.mes <= mes));
   return {
     tipo: 'paquete',
-    texto: cm.textoCuentaMes(c) + `\n📋 Hay *${total}* cosas por arreglar para que todo cuadre. Escribe *lo que falta* para verlas.`,
+    texto: cm.textoCuentaMes(c) + (bolsillo.total ? `\n💳 Desde que abriste has puesto de tu bolsillo *$${bolsillo.total.toLocaleString('es-CO')}* ($${bolsillo.gastos.toLocaleString('es-CO')} en gastos y $${bolsillo.compras.toLocaleString('es-CO')} en mercancía).\n` : '') + `\n📋 Hay *${total}* cosas por arreglar para que todo cuadre. Escribe *lo que falta* para verlas.`,
     fotos: [{ buffer: foto, caption: '' }],
     documento: { buffer: excel, nombre: `cuentas-salma-${d.hoy}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', caption: '📊 Cuentas mes por mes y lo que falta por arreglar.' },
   };

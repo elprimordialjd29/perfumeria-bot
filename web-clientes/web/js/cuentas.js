@@ -74,6 +74,7 @@ function seccionMes(h, d, cont) {
   function pintar() {
     const c = d.lista.find((x) => x.mes === mes);
     const g = c.gastos;
+    const bolsillo = d.lista.filter((x) => x.mes <= c.mes).reduce((t, x) => t + (x.plataTuya || 0), 0);
     zona.replaceChildren(
       h('div', { class: 'kpis' },
         kpi(h, 'Resultado real', pesos(c.resultadoReal), c.resultadoReal >= 0 ? `quedó${c.cerrado ? '' : ' hasta hoy'}` : `se perdió${c.cerrado ? '' : ' hasta hoy'}`, `kpi-destacado ${c.resultadoReal < 0 ? 'negativo' : 'positivo'}`),
@@ -81,7 +82,8 @@ function seccionMes(h, d, cont) {
         kpi(h, 'Margen', `${Math.round(c.pctMargen)}%`, `${pesos(c.margenBruto)} después del costo`),
         kpi(h, 'Gastos anotados', pesos(g.total), 'nómina, arriendo y otros'),
         kpi(h, 'Sin anotar', pesos(c.totalPendiente), c.totalPendiente ? 'pagos fijos que faltan' : 'todo anotado', c.totalPendiente ? 'kpi-alerta' : ''),
-        kpi(h, 'Para no perder', pesos(c.equilibrio), `≈ ${pesos(c.equilibrioDia)} diarios`)),
+        kpi(h, 'Para no perder', pesos(c.equilibrio), `≈ ${pesos(c.equilibrioDia)} diarios`),
+        kpi(h, 'De tu bolsillo', pesos(c.plataTuya), `este mes · ${pesos(bolsillo)} desde que abriste`, c.plataTuya ? 'kpi-alerta' : '')),
       h('h2', { class: 'subtitulo' }, `Cuenta de ${nombreMes(c.mes)}`),
       h('div', { class: 'filas' },
         fila(h, 'Ventas', pesos(c.ventas)),
@@ -95,7 +97,12 @@ function seccionMes(h, d, cont) {
         fila(h, c.faltanteNeto >= 0 ? 'Faltantes de inventario' : 'Sobrantes de inventario', pesos(-c.faltanteNeto)),
         fila(h, 'Con lo anotado', pesos(c.resultadoAnotado), 'fila-total'),
         ...c.pendientes.map((p) => fila(h, `Falta anotar: ${p.quien} (${p.detalle})`, pesos(-p.falta), 'fila-alerta')),
+        ...(c.deTuBolsillo || []).filter((b) => b.tipo === 'gasto').map((b) => fila(h, `De tu bolsillo: ${b.quien} — ${b.concepto}`, pesos(-b.valor), 'fila-alerta')),
         fila(h, 'Resultado real', pesos(c.resultadoReal), `fila-total ${c.resultadoReal < 0 ? 'neg' : 'pos'}`)),
+      (c.deTuBolsillo || []).length ? h('h2', { class: 'subtitulo' }, 'De tu bolsillo (no está en VectorPOS)') : null,
+      (c.deTuBolsillo || []).length ? h('div', { class: 'filas' },
+        ...c.deTuBolsillo.map((b) => fila(h, `${b.quien} — ${b.concepto}${b.tipo === 'compra' ? ' · mercancía, queda en inventario' : ''}`, pesos(b.valor))),
+        fila(h, 'Plata tuya este mes', pesos(c.plataTuya), 'fila-total')) : null,
       c.avisos.length ? h('div', { class: 'filas' }, c.avisos.map((a) => h('div', { class: 'fila fila-corregir' }, h('span', {}, a)))) : null,
     );
   }

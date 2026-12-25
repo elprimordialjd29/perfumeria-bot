@@ -17,6 +17,16 @@ const FIJOS = {
   ],
 };
 
+// Plata que el dueño puso de su bolsillo y que no está en VectorPOS (no se anota allá para no
+// descuadrar la caja). tipo 'gasto' se resta del resultado; 'compra' es mercancía que quedó en
+// inventario: es plata tuya pero no es gasto. El sueldo de Michell que falta en un mes cerrado
+// también lo pagó el dueño y se suma solo.
+const APORTES = [
+  { mes: '2026-12', quien: 'Michell', concepto: 'Aguinaldo', valor: 500000, tipo: 'gasto' },
+  { mes: '2026-12', quien: 'Moisés', concepto: 'Aguinaldo', valor: 500000, tipo: 'gasto' },
+  { mes: '2026-12', quien: 'CALEÑO PROVEEDOR', concepto: 'Compra de esencias y envases (cotización del 19 nov, con $150.000 de envío)', valor: 2215320, tipo: 'compra' },
+];
+
 const vigente = (lista, mes) => { let v = lista[0].valor; for (const a of lista) if (mes >= a.desde) v = a.valor; return v; };
 const arriendoDe = (mes) => vigente(FIJOS.arriendo, mes);
 const michellDe = (mes) => vigente(FIJOS.michell, mes);
@@ -37,7 +47,7 @@ function grupoGasto(g) {
  * @param gastos [{fecha, concepto, valor, proveedor, detalle}] · diasMoises días como cajero
  * @param faltanteNeto faltantes − sobrantes de los conteos del mes (al costo)
  */
-function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], diasMoises = 0, faltanteNeto = 0, correcciones = [] }) {
+function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], diasMoises = 0, faltanteNeto = 0, correcciones = [], aportes = APORTES }) {
   const diasMes = diasDelMes(mes);
   const cerrado = hoy.slice(0, 7) > mes;
   const dias = cerrado ? diasMes : Math.max(1, Math.min(diasMes, +hoy.slice(8, 10)));
@@ -56,7 +66,11 @@ function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], d
   const arriendo = arriendoDe(mes), michellMes = michellDe(mes);
   const moises = { dias: diasMoises, esperado: diasMoises * FIJOS.moisesDia, anotado: g.moises };
   const pendientes = [], avisos = [];
-  if (g.michell < michellMes) pendientes.push({ quien: 'Michell', falta: michellMes - g.michell, detalle: `sueldo $${fp(michellMes)} · anotado $${fp(g.michell)}` });
+  const deTuBolsillo = aportes.filter(a => a.mes === mes).map(a => ({ quien: a.quien, concepto: a.concepto, valor: a.valor, tipo: a.tipo }));
+  if (g.michell < michellMes) {
+    if (cerrado) deTuBolsillo.unshift({ quien: 'Michell', concepto: `Sueldo que no está en VectorPOS (anotado $${fp(g.michell)} de $${fp(michellMes)})`, valor: michellMes - g.michell, tipo: 'gasto' });
+    else pendientes.push({ quien: 'Michell', falta: michellMes - g.michell, detalle: `sueldo $${fp(michellMes)} · anotado $${fp(g.michell)}` });
+  }
   for (const k of correcciones) avisos.push(`🔧 Costo corregido: ${k.nombre} estaba en VectorPOS a $${fp(k.unidadVectorPOS)} por unidad y se compra a $${fp(k.unidadCompra)}; en ${k.lineas} ventas el costo bajó de $${fp(k.antes)} a $${fp(k.despues)}. Arregla el costo del producto en VectorPOS.`);
   const costoSospechoso = ventas > 0 && costoVendido > ventas * 0.8;
   if (costoSospechoso) avisos.push(`📦 El costo de lo vendido ($${fp(costoVendido)}) es casi igual o mayor que las ventas ($${fp(ventas)}): hay costos mal puestos en los productos de VectorPOS ese mes. El resultado de este mes no es confiable.`);
@@ -64,6 +78,8 @@ function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], d
   if (g.arriendo > arriendo * 1.2) avisos.push(`🏠 Arriendo anotado $${fp(g.arriendo)} y lo normal son $${fp(arriendo)}: revisa si quedó anotado dos veces o si es un pago adelantado.`);
   if (moises.esperado && moises.anotado < moises.esperado * 0.8) avisos.push(`👨 A Moisés le anotaron $${fp(moises.anotado)} y por ${moises.dias} días a $${fp(FIJOS.moisesDia)} serían $${fp(moises.esperado)}.`);
   const totalPendiente = pendientes.reduce((t, p) => t + p.falta, 0);
+  const gastosBolsillo = deTuBolsillo.filter(b => b.tipo === 'gasto').reduce((t, b) => t + b.valor, 0);
+  const plataTuya = deTuBolsillo.reduce((t, b) => t + b.valor, 0);
 
   const fijosMes = michellMes + Math.max(moises.esperado, moises.anotado) + arriendo + g.otros + g.nominaOtro;
   const equilibrio = pctMargen > 0 ? Math.round(fijosMes / (pctMargen / 100)) : 0;
@@ -72,8 +88,8 @@ function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], d
     mes, nombre: nombreMes(mes), cerrado, dias, diasMes,
     ventas: Math.round(ventas), costoVendido: Math.round(costoVendido), margenBruto: Math.round(margenBruto), pctMargen,
     correcciones, gastos: g, faltanteNeto: Math.round(faltanteNeto), moises, arriendo, michellMes, costoSospechoso,
-    pendientes, totalPendiente, avisos,
-    resultadoAnotado, resultadoReal: resultadoAnotado - totalPendiente,
+    pendientes, totalPendiente, avisos, deTuBolsillo, gastosBolsillo, plataTuya,
+    resultadoAnotado, resultadoReal: resultadoAnotado - totalPendiente - gastosBolsillo,
     fijosMes, equilibrio, equilibrioDia: Math.round(equilibrio / diasMes),
     proyeccionVentas: cerrado ? Math.round(ventas) : Math.round(ventas / dias * diasMes),
   };
@@ -97,6 +113,11 @@ function textoCuentaMes(c) {
   if (c.pendientes.length) {
     t += `\n⚠️ *Falta por anotar o pagar*\n`;
     for (const p of c.pendientes) t += `• ${p.quien}: *$${fp(p.falta)}* (${p.detalle})\n`;
+  }
+  if (c.deTuBolsillo.length) {
+    t += `\n💳 *De tu bolsillo (no está en VectorPOS)*\n`;
+    for (const b of c.deTuBolsillo) t += `• ${b.quien} — ${b.concepto}: *$${fp(b.valor)}*${b.tipo === 'compra' ? ' _(mercancía: queda en inventario, no es gasto)_' : ''}\n`;
+    t += `Plata tuya este mes: *$${fp(c.plataTuya)}*\n`;
   }
   t += `\n${c.resultadoReal >= 0 ? '🟢' : '🔴'} *Resultado real: ${signo(c.resultadoReal)}* ${c.resultadoReal >= 0 ? 'quedó' : 'se perdió'}${c.cerrado ? '' : ' hasta hoy'}\n`;
   if (c.equilibrio) {
@@ -208,4 +229,10 @@ function textoPendientes(p, { maxPorGrupo = 12 } = {}) {
   return t;
 }
 
-module.exports = { michellDe, esPreguntaPendientes, datosDelMes, listaPendientes, textoPendientes, armarCuentaMes, textoCuentaMes, alertaFijos, arriendoDe, esPreguntaCuenta, mesDePregunta, FIJOS, nombreMes };
+function totalBolsillo(cuentas) {
+  const items = cuentas.flatMap(c => c.deTuBolsillo || []);
+  const suma = (l) => l.reduce((t, b) => t + b.valor, 0);
+  return { total: suma(items), gastos: suma(items.filter(b => b.tipo === 'gasto')), compras: suma(items.filter(b => b.tipo === 'compra')) };
+}
+
+module.exports = { totalBolsillo, APORTES, michellDe, esPreguntaPendientes, datosDelMes, listaPendientes, textoPendientes, armarCuentaMes, textoCuentaMes, alertaFijos, arriendoDe, esPreguntaCuenta, mesDePregunta, FIJOS, nombreMes };
