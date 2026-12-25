@@ -6,7 +6,8 @@ const cm = require('./cuenta-mes');
 
 const PRIMER_MES = '2025-11';   // primera venta: 2025-11-05
 const PRIMER_MES_COMPLETO = '2025-12';
-let _datos = null;
+// Se guarda 20 min; la página puede usar la copia de hasta un día mientras se actualiza por detrás
+const _lector = require('./lector').crearLector(() => leerTodo(), { fresco: 20 * 60 * 1000, viejo: 26 * 60 * 60 * 1000, nombre: 'Cuentas' });
 
 const mesesEntre = (desde, hasta) => {
   const out = [];
@@ -15,8 +16,12 @@ const mesesEntre = (desde, hasta) => {
 };
 const fechaISO = d => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
 
-async function leerDatos({ fresco = false } = {}) {
-  if (!fresco && _datos && Date.now() - _datos.at < 20 * 60 * 1000) return _datos.valor;
+/** `fresco`: leer ya mismo; `rapido`: la última copia al instante (la página). Dos pedidos a la vez leen una sola vez. */
+function leerDatos({ fresco = false, rapido = false } = {}) { return _lector.obtener({ forzar: fresco, rapido }); }
+const edadSeg = () => _lector.edadSeg();
+const actualizando = () => _lector.actualizando();
+
+async function leerTodo() {
   const hoy = monitor.fechaHoy(), mesHoy = hoy.slice(0, 7);
   const v = await require('./cuadre-pos').validacionDesdeInicio();
   const { browser, page } = await monitor.crearSesionPOS();
@@ -44,9 +49,7 @@ async function leerDatos({ fresco = false } = {}) {
     const nombre = String(m[1] || '').trim(), fecha = String(m[6] || '').trim();
     if (/registro inventario/i.test(String(m[3] || '')) && fecha > (ultimoConteo[nombre] || '')) ultimoConteo[nombre] = fecha;
   }
-  const valor = { v, gastos, ventas, diasMoises, ultimoConteo, hoy };
-  _datos = { at: Date.now(), valor };
-  return valor;
+  return { v, gastos, ventas, diasMoises, ultimoConteo, hoy };
 }
 
 function cuentaDe(d, mes, aportes) {
@@ -62,8 +65,9 @@ function armarLista(d, aportes) {
 
 /** Las cuentas solo si ya se leyó VectorPOS hace poco (no abre el navegador). Para la IA y la inversión. */
 async function cuentasSiHay() {
-  if (!_datos || Date.now() - _datos.at > 26 * 60 * 60 * 1000) return null; // la auditoría nocturna la refresca
-  return { d: _datos.valor, lista: armarLista(_datos.valor, await require('./inversion').listar()) };
+  const g = _lector.guardado();
+  if (!g || Date.now() - g.at > 26 * 60 * 60 * 1000) return null; // la auditoría nocturna la refresca
+  return { d: g.valor, lista: armarLista(g.valor, await require('./inversion').listar()) };
 }
 
 /** Sueldo de Michell que faltó en VectorPOS y pagó el dueño (null si no hay lectura reciente). */
@@ -134,4 +138,4 @@ async function contextoParaIA() {
   return l.join('\n');
 }
 
-module.exports = { contextoParaIA, leerDatos, cuentas, cuentasSiHay, sueldosPagados, pendientes, paqueteCuenta, textoPendientes, revisarFijos, mesesEntre };
+module.exports = { contextoParaIA, leerDatos, edadSeg, actualizando, cuentas, cuentasSiHay, sueldosPagados, pendientes, paqueteCuenta, textoPendientes, revisarFijos, mesesEntre };

@@ -903,6 +903,13 @@ async function postIniciar() {
     } catch(_) {}
   }, 60 * 1000);
 
+  // Deja listas las cuentas y el cuadre (solo lectura) para que la página no espere 3 minutos tras un reinicio
+  setTimeout(() => {
+    require('./cuenta-pos').leerDatos()
+      .then(() => console.log('🔄 Cuentas y cuadre listos para la página'))
+      .catch(e => console.log('🔄 No pude dejar listas las cuentas —', e.message));
+  }, 4 * 60 * 1000);
+
   console.log('✅ ¡Chu ACTIVO!');
 }
 

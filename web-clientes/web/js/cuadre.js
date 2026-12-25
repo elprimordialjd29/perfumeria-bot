@@ -1,6 +1,6 @@
 // Pestaña «Cuadre»: hoy contra stock anterior + compras − ventas − defectuosos, desde la primera venta.
 // Lee todo VectorPOS (la primera vez tarda ~2 minutos); la página vuelve a preguntar mientras tanto.
-import { pedirBot } from './chu-api.js';
+import { pedirBot, haceCuanto } from './chu-api.js';
 import { cuadreMeses, cuadreTipos, cuadreTop } from './graficas.js';
 
 const pesos = (n) => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n || 0)).toLocaleString('es-CO');
@@ -24,7 +24,7 @@ export function seccionInventario(h, avisar) {
       const d = await (await pedirBot('/api/panel/cuadre')).json();
       if (d.cargando) { if (intento < 15) return cargar(intento + 1); throw new Error('VectorPOS está tardando demasiado. Intenta en unos minutos.'); }
       datos = d;
-      estado.replaceChildren(h('span', { class: 'punto verde' }), `${d.periodo} · valores al costo`);
+      estado.replaceChildren(h('span', { class: 'punto verde' }), `${d.periodo} · valores al costo${d.edadSeg > 60 ? ` · leído ${haceCuanto(d.edadSeg)}` : ''}`);
       pintar();
     } catch (e) {
       estado.replaceChildren(h('span', { class: 'punto' }), 'Sin datos');

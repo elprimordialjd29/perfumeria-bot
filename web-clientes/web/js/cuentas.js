@@ -1,6 +1,6 @@
 // Pestaña «Cuentas»: cuenta del mes, lo que falta por arreglar y el cuadre de inventario.
 // Todo sale de VectorPOS a través de Chu (la primera lectura tarda ~2 minutos).
-import { pedirBot } from './chu-api.js';
+import { pedirBot, haceCuanto } from './chu-api.js';
 import { resultadoMeses } from './graficas.js';
 import { descargar } from './excel.js';
 import { seccionInventario } from './cuadre.js';
@@ -21,7 +21,8 @@ async function cargarCuentas(h, cuerpo, intento = 0) {
     if (intento < 15) return cargarCuentas(h, cuerpo, intento + 1);
     throw new Error('VectorPOS está tardando demasiado. Intenta en unos minutos.');
   }
-  _datos = d;
+  // Copia vieja mientras Chu actualiza por detrás: al cambiar de sección se vuelve a preguntar
+  if (!d.actualizando) _datos = d;
   return d;
 }
 
@@ -29,6 +30,8 @@ export function vistaCuentas(h, avisar) {
   const secciones = [['mes', 'Cuenta del mes'], ['falta', 'Lo que falta'], ['inventario', 'Inventario']];
   let actual = sessionStorage.getItem('cuentas-seccion') || 'mes';
   const cuerpo = h('div', { class: 'panel-seccion', role: 'tabpanel' });
+  const SUB = 'Lo que vendes, lo que gastas y lo que falta por arreglar · VectorPOS';
+  const sub = h('p', { class: 'estado-datos' }, SUB);
   const botonExcel = h('button', { class: 'primario chico', type: 'button', onclick: bajarExcel }, 'Descargar Excel');
   const pestanas = h('div', { class: 'segmentos', role: 'tablist', 'aria-label': 'Secciones de cuentas' },
     secciones.map(([clave, nombre]) => h('button', {
@@ -36,7 +39,7 @@ export function vistaCuentas(h, avisar) {
       onclick: (ev) => { actual = clave; sessionStorage.setItem('cuentas-seccion', clave); for (const b of pestanas.children) b.setAttribute('aria-selected', String(b === ev.currentTarget)); mostrar(); },
     }, nombre)));
   const vista = h('section', { class: 'reportes cuentas' },
-    h('div', { class: 'rep-cabecera' }, h('div', {}, h('h1', {}, 'Cuentas'), h('p', { class: 'estado-datos' }, 'Lo que vendes, lo que gastas y lo que falta por arreglar · VectorPOS')), botonExcel),
+    h('div', { class: 'rep-cabecera' }, h('div', {}, h('h1', {}, 'Cuentas'), sub), botonExcel),
     pestanas, cuerpo);
 
   async function bajarExcel() {
@@ -52,6 +55,7 @@ export function vistaCuentas(h, avisar) {
     if (actual === 'inventario') { cuerpo.replaceChildren(seccionInventario(h, avisar)); return; }
     try {
       const d = await cargarCuentas(h, cuerpo);
+      sub.replaceChildren(SUB + (d.edadSeg > 60 ? ` · leído ${haceCuanto(d.edadSeg)}` : '') + (d.actualizando ? ' · actualizando…' : ''));
       cuerpo.replaceChildren(actual === 'mes' ? seccionMes(h, d, cuerpo) : seccionFalta(h, d));
     } catch (e) {
       cuerpo.replaceChildren(h('p', { class: 'error', role: 'alert' }, e.message), h('button', { class: 'secundario chico', type: 'button', onclick: () => mostrar() }, 'Reintentar'));

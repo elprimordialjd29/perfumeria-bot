@@ -261,7 +261,7 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
   const cuadreListo = () => {
     if (!_cuadreEnCurso) {
       _cuadreError = null;
-      _cuadreEnCurso = require('./cuadre-pos').validacionDesdeInicio()
+      _cuadreEnCurso = require('./cuadre-pos').validacionDesdeInicio({ rapido: true })
         .catch(e => { _cuadreError = e.message; console.error('🌐 Panel cuadre:', e.message); return null; })
         .finally(() => { setTimeout(() => { _cuadreEnCurso = null; }, 1000); });
     }
@@ -277,6 +277,7 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
     const tipo = p => (/original/i.test(p.nombre) ? 'Original' : p.unidad === 'gr' ? 'Esencia' : 'Envase');
     res.json({
       ...v.resumen,
+      edadSeg: require('./cuadre-pos').edadCuadreSeg(),
       productos: v.b.productos.map(p => ({ nombre: p.nombre, tipo: tipo(p), unidad: p.unidad, inicio: p.inicio, compras: p.compras, vendido: p.vendido, bajas: p.bajas, hoy: p.hoy, ajuste: p.ajuste, valor: p.valorAjuste, merma: p.merma, oculto: p.oculto }))
         .sort((x, y) => x.valor - y.valor),
       bajas: v.b.bajas, mermaMax: v.b.mermaMax,
@@ -303,7 +304,8 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
     if (!_cuentasEnCurso) {
       _cuentasError = null;
       const cp = require('./cuenta-pos');
-      _cuentasEnCurso = Promise.all([cp.cuentas(), cp.pendientes()])
+      // Las dos comparten una sola lectura; con copia guardada responde al instante y actualiza por detrás
+      _cuentasEnCurso = Promise.all([cp.cuentas({ rapido: true }), cp.pendientes({ rapido: true })])
         .then(([c, p]) => ({ lista: c.lista, hoy: c.d.hoy, pendientes: p }))
         .catch(e => { _cuentasError = e.message; console.error('🌐 Panel cuentas:', e.message); return null; })
         .finally(() => { setTimeout(() => { _cuentasEnCurso = null; }, 1000); });
@@ -315,7 +317,8 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
     const v = await Promise.race([cuentasListas(), new Promise(r => setTimeout(() => r(undefined), 20000))]);
     if (v === undefined) return res.json({ cargando: true });
     if (!v) return res.status(503).json({ error: `No pude leer VectorPOS: ${_cuentasError || 'sin respuesta'}. Intenta en un minuto.` });
-    res.json(v);
+    const cp = require('./cuenta-pos');
+    res.json({ ...v, edadSeg: cp.edadSeg(), actualizando: cp.actualizando() });
   });
   app.get('/api/panel/cuentas.xlsx', soloAdmin, async (req, res) => {
     const v = await cuentasListas();

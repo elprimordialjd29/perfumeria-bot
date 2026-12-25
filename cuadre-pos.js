@@ -108,10 +108,14 @@ async function leerHistoria({ desde = INICIO, hasta = monitor.fechaHoy() } = {})
   }
 }
 
-let _historia = null; // { at, valor } — la lectura completa tarda; se guarda 30 min
+// La lectura completa tarda ~2 min: se guarda 30 min y la página puede usar la copia de hasta un día
+const _historia = require('./lector').crearLector(leerValidacion, { fresco: 30 * 60 * 1000, viejo: 26 * 60 * 60 * 1000, nombre: 'Cuadre' });
 /** Validación desde el inicio, lista para Telegram. */
-async function validacionDesdeInicio() {
-  if (_historia && Date.now() - _historia.at < 30 * 60 * 1000) return _historia.valor;
+/** Cuadre desde la primera venta. `rapido`: la página prefiere la última copia y actualiza por detrás. */
+function validacionDesdeInicio(opciones) { return _historia.obtener(opciones); }
+const edadCuadreSeg = () => _historia.edadSeg();
+
+async function leerValidacion() {
   const hasta = monitor.fechaHoy();
   const datos = await leerHistoria({ hasta });
   const { armarHistoria, textoHistoria } = require('./cuadre');
@@ -119,7 +123,6 @@ async function validacionDesdeInicio() {
   const b = require('./cuadre').balanceProductos(datos);
   const resumen = require('./cuadre').resumenCuadre(h, b, { hasta });
   const valor = { h, b, resumen, texto: textoHistoria(h, { hasta, corto: true }) + `\n━━━━━━━━━━━━━━━━━━\n` + require('./cuadre').textoBalance(b), filas: { movimientos: datos.movimientos.length, ventas: datos.ventasProducto.length, saldos: datos.saldos.length }, movimientos: datos.movimientos };
-  _historia = { at: Date.now(), valor };
   return valor;
 }
 
@@ -151,5 +154,5 @@ async function paquetePerdida({ descuadre = false } = {}) {
   };
 }
 
-module.exports = { paquetePerdida, leerCuadre, cuadreDelMes, leerHistoria, validacionDesdeInicio, paqueteCuadre };
+module.exports = { paquetePerdida, leerCuadre, cuadreDelMes, leerHistoria, validacionDesdeInicio, paqueteCuadre, edadCuadreSeg };
 
