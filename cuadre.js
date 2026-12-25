@@ -173,6 +173,85 @@ function armarHistoria({ movimientos = [], saldos = [], ventasProducto = [] }) {
   };
 }
 
+/**
+ * Balance de cada producto desde que hay ventas: inicio + compras − vendido − bajas (defectuosos)
+ * − faltantes + sobrantes ± traslados = saldo de hoy. El inicio es el último conteo antes de la
+ * primera venta; si el producto llegó después, su primer conteo (esa diferencia es la carga, no
+ * una pérdida). En las esencias la pérdida neta es la merma: % de los gramos vendidos.
+ */
+function balanceProductos({ movimientos = [], saldos = [], mermaMax = 3 }) {
+  const filas = movimientos.filter(m => c(m, 0) && c(m, 3)).map(m => ({
+    codigo: c(m, 0), nombre: c(m, 1), cantidad: numeroCO(m[2]), concepto: c(m, 3), fecha: c(m, 6), hora: c(m, 7), costo: numeroCO(m[8]),
+  })).sort((x, y) => (x.fecha + x.hora).localeCompare(y.fecha + y.hora));
+  const saldo = new Map(saldos.filter(x => c(x, 0)).map(x => [c(x, 0), x]));
+  const desde = filas.find(f => /vendido/i.test(f.concepto))?.fecha || filas[0]?.fecha || '';
+  const porCodigo = new Map();
+  for (const f of filas) if (saldo.has(f.codigo)) porCodigo.set(f.codigo, [...(porCodigo.get(f.codigo) || []), f]);
+  const r1 = n => Math.round(n * 10) / 10;
+  const productos = [], bajas = [];
+  for (const [cod, ms] of porCodigo) {
+    const regs = ms.filter(f => /registro inventario/i.test(f.concepto));
+    const antes = regs.filter(f => f.fecha < desde);
+    const inicioMov = antes.at(-1) || regs[0] || null;
+    const marca = inicioMov ? inicioMov.fecha + inicioMov.hora : '';
+    const p = { nombre: ms[0].nombre, unidad: unidadDe(c(saldo.get(cod), 3)), inicio: inicioMov ? inicioMov.cantidad : 0, compras: 0, vendido: 0, bajas: 0, perdida: 0, otros: 0, valorPerdida: 0 };
+    for (const f of ms) {
+      const t = f.fecha + f.hora;
+      if (inicioMov && t <= marca) continue; // antes del inicio, o la carga misma
+      const k = f.concepto;
+      if (/registro inventario/i.test(k)) continue;
+      if (/^compra$/i.test(k)) p.compras += f.cantidad;
+      else if (/vendido/i.test(k)) p.vendido -= f.cantidad;
+      else if (/de baja/i.test(k)) { p.bajas -= f.cantidad; bajas.push({ nombre: f.nombre, cantidad: -f.cantidad, unidad: p.unidad, fecha: f.fecha, valor: Math.round(Math.abs(f.costo)) }); }
+      else if (/faltante/i.test(k)) { p.perdida += f.cantidad; p.valorPerdida += f.costo; }
+      else if (/sobrante/i.test(k)) { p.perdida -= f.cantidad; p.valorPerdida -= f.costo; }
+      else p.otros += f.cantidad;
+    }
+    for (const x of ['compras', 'vendido', 'bajas', 'perdida', 'otros']) p[x] = r1(p[x]);
+    p.hoy = numeroCO(saldo.get(cod)[6]);
+    p.esperado = r1(p.inicio + p.compras - p.vendido - p.bajas - p.perdida + p.otros);
+    p.cuadra = Math.abs(p.esperado - p.hoy) < 0.5;
+    p.valorPerdida = Math.round(p.valorPerdida);
+    p.merma = p.unidad === 'gr' && p.vendido > 0 ? Math.round((p.perdida / p.vendido) * 1000) / 10 : null;
+    productos.push(p);
+  }
+  const esencias = productos.filter(p => p.unidad === 'gr' && p.vendido > 0);
+  const normales = esencias.filter(p => p.merma <= mermaMax);
+  return {
+    desde, mermaMax, productos,
+    cuadran: productos.filter(p => p.cuadra).length,
+    noCuadran: productos.filter(p => !p.cuadra),
+    mermaAlta: esencias.filter(p => p.merma > mermaMax).sort((a, b) => b.valorPerdida - a.valorPerdida),
+    mermaNormal: { productos: normales.length, gramos: r1(normales.reduce((t, p) => t + Math.max(0, p.perdida), 0)), vendidos: r1(normales.reduce((t, p) => t + p.vendido, 0)) },
+    mermaTotal: esencias.length ? Math.round((esencias.reduce((t, p) => t + p.perdida, 0) / esencias.reduce((t, p) => t + p.vendido, 0)) * 1000) / 10 : 0,
+    unidadesFaltantes: productos.filter(p => p.unidad === 'uds' && p.perdida > 0).sort((a, b) => b.valorPerdida - a.valorPerdida),
+    bajas,
+  };
+}
+
+function textoBalance(b) {
+  const pct = n => String(n).replace('.', ',');
+  let t = `⚖️ *PRODUCTO POR PRODUCTO* (inicio + compras − ventas − defectuosos − faltantes = hoy)\n`;
+  t += b.noCuadran.length ? `⚠️ ${b.cuadran} de ${b.productos.length} productos cuadran. No cuadran:\n` + b.noCuadran.slice(0, 8).map(p => `• ${p.nombre}: debería haber ${fp(p.esperado)} ${p.unidad} y hay ${fp(p.hoy)}`).join('\n') + '\n'
+    : `✅ ${b.cuadran} de ${b.productos.length} productos cuadran exacto.\n`;
+  t += `\n💧 *Merma de esencias:* ${pct(b.mermaTotal)}% de los gramos vendidos\n`;
+  t += `🟢 ${b.mermaNormal.productos} esencias con merma normal (hasta ${b.mermaMax}%)\n`;
+  if (b.mermaAlta.length) {
+    t += `🔴 *${b.mermaAlta.length} esencias con merma alta:*\n`;
+    b.mermaAlta.slice(0, 12).forEach((p, i) => { t += `${i + 1}. *${p.nombre}* — ${fp(p.perdida)} gr de ${fp(p.vendido)} vendidos (${pct(p.merma)}%) · $${fp(p.valorPerdida)}\n`; });
+    if (b.mermaAlta.length > 12) t += `_…y ${b.mermaAlta.length - 12} más_\n`;
+  }
+  t += `\n📦 *Envases, tapas y originales* (aquí no hay merma: cada unidad debe aparecer)\n`;
+  if (b.unidadesFaltantes.length) b.unidadesFaltantes.slice(0, 10).forEach(p => { t += `• *${p.nombre}* — ${fp(p.perdida)} uds · $${fp(p.valorPerdida)}\n`; });
+  else t += `✅ No falta ninguna unidad.\n`;
+  if (b.bajas.length) {
+    const tot = new Map();
+    for (const x of b.bajas) { const y = tot.get(x.nombre) || { ...x, cantidad: 0, valor: 0 }; y.cantidad += x.cantidad; y.valor += x.valor; tot.set(x.nombre, y); }
+    t += `\n🗑️ *Defectuosos dados de baja:* ` + [...tot.values()].map(x => `${x.nombre}: ${fp(x.cantidad)} ${x.unidad}`).join(' · ') + ` · $${fp([...tot.values()].reduce((s, x) => s + x.valor, 0))}\n`;
+  }
+  return t;
+}
+
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const nombreMes = (m) => `${MESES[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 
@@ -215,4 +294,4 @@ function esPreguntaCuadre(t) {
   return /\bcuadr(e|a|an|en|ar)\b/.test(x) || /diferencias?\b.*(compras?|inventario|ventas?)/.test(x);
 }
 
-module.exports = { armarCuadre, textoCuadre, armarHistoria, textoHistoria, esPreguntaCuadre };
+module.exports = { armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, esPreguntaCuadre };

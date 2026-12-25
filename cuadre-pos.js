@@ -116,7 +116,8 @@ async function validacionDesdeInicio() {
   const datos = await leerHistoria({ hasta });
   const { armarHistoria, textoHistoria } = require('./cuadre');
   const h = armarHistoria(datos);
-  const valor = { h, texto: textoHistoria(h, { hasta }), filas: { movimientos: datos.movimientos.length, ventas: datos.ventasProducto.length, saldos: datos.saldos.length } };
+  const b = require('./cuadre').balanceProductos(datos);
+  const valor = { h, b, texto: textoHistoria(h, { hasta }) + '\n' + require('./cuadre').textoBalance(b), filas: { movimientos: datos.movimientos.length, ventas: datos.ventasProducto.length, saldos: datos.saldos.length } };
   _historia = { at: Date.now(), valor };
   return valor;
 }

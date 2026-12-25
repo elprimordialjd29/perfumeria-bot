@@ -84,3 +84,49 @@ test('textoHistoria: resumen desde el inicio, por mes, lo que más falta y lo qu
   assert.match(t, /TAPA PLANA 10 ML.*18.*17/);
   assert.match(t, /VALENTINO UOMO BIR/);
 });
+
+test('balanceProductos: inicio + compras − ventas − bajas − faltantes + sobrantes = hoy, con la merma de cada esencia', () => {
+  const { balanceProductos } = require('../cuadre');
+  const MV = [
+    // Esencia contada antes de la primera venta: 1000 g; vende 500; merma 10 g (2%) → hoy 490+300 compra
+    m('E1', 'CREED SILVER', 1000, 'Registro Inventario', '2025-10-03', '10:00:00', '173.000'),
+    m('E1', 'CREED SILVER', -500, 'Producto Vendido', '2025-11-05', '10:00:00', '86.500'),
+    m('E1', 'CREED SILVER', 300, 'Compra', '2025-11-20', '10:00:00', '173'),
+    m('E1', 'CREED SILVER', 10, 'Faltante', '2025-12-01', '10:00:00', '1.730'),
+    m('E1', 'CREED SILVER', 790, 'Registro Inventario', '2025-12-01', '10:00:00', '136.670'),
+    // Esencia con merma alta: vende 100, faltan 30 (30%)
+    m('E2', 'OMBRE NOMADE', 200, 'Registro Inventario', '2025-10-03', '10:00:00', '40.000'),
+    m('E2', 'OMBRE NOMADE', -100, 'Producto Vendido', '2025-11-06', '10:00:00', '20.000'),
+    m('E2', 'OMBRE NOMADE', 30, 'Faltante', '2025-12-01', '10:00:00', '6.000'),
+    m('E2', 'OMBRE NOMADE', 70, 'Registro Inventario', '2025-12-01', '10:00:00', '14.000'),
+    // Envase: entra después (su primer conteo es la carga, no un sobrante), 2 defectuosos de baja, falta 1
+    m('V1', 'TAPA PLANA 50 ML', -3, 'Producto Vendido', '2025-11-07', '10:00:00', '9.000'),
+    m('V1', 'TAPA PLANA 50 ML', 53, 'Sobrante', '2025-11-08', '10:00:00', '159.000'),
+    m('V1', 'TAPA PLANA 50 ML', 50, 'Registro Inventario', '2025-11-08', '10:00:00', '150.000'),
+    m('V1', 'TAPA PLANA 50 ML', -2, 'De Baja', '2025-11-10', '10:00:00', '6.000'),
+    m('V1', 'TAPA PLANA 50 ML', -10, 'Producto Vendido', '2025-11-11', '10:00:00', '30.000'),
+    m('V1', 'TAPA PLANA 50 ML', 1, 'Faltante', '2025-12-01', '10:00:00', '3.000'),
+    m('V1', 'TAPA PLANA 50 ML', 37, 'Registro Inventario', '2025-12-01', '10:00:00', '111.000'),
+    // Se agotó y no se volvió a comprar: cuadra en 0
+    m('V2', 'TAPA BALA 50ML', 5, 'Registro Inventario', '2025-10-03', '10:00:00', '15.000'),
+    m('V2', 'TAPA BALA 50ML', -5, 'Producto Vendido', '2025-11-09', '10:00:00', '15.000'),
+  ];
+  const SL = [S('E1', 'CREED SILVER', 'Gramos', 790), S('E2', 'OMBRE NOMADE', 'Gramos', 70), S('V1', 'TAPA PLANA 50 ML', 'Unidad', 37), S('V2', 'TAPA BALA 50ML', 'Unidad', 0)];
+  const b = balanceProductos({ movimientos: MV, saldos: SL, mermaMax: 3 });
+  const p = Object.fromEntries(b.productos.map(x => [x.nombre, x]));
+  assert.deepEqual([p['CREED SILVER'].inicio, p['CREED SILVER'].compras, p['CREED SILVER'].vendido, p['CREED SILVER'].perdida, p['CREED SILVER'].hoy, p['CREED SILVER'].cuadra], [1000, 300, 500, 10, 790, true]);
+  assert.equal(p['CREED SILVER'].merma, 2);
+  assert.equal(p['OMBRE NOMADE'].merma, 30);
+  assert.deepEqual([p['TAPA PLANA 50 ML'].inicio, p['TAPA PLANA 50 ML'].vendido, p['TAPA PLANA 50 ML'].bajas, p['TAPA PLANA 50 ML'].perdida, p['TAPA PLANA 50 ML'].cuadra], [50, 10, 2, 1, true]);
+  assert.equal(p['TAPA BALA 50ML'].cuadra, true);
+  assert.equal(b.cuadran, 4);
+  assert.deepEqual(b.mermaAlta.map(x => [x.nombre, x.merma]), [['OMBRE NOMADE', 30]]);
+  assert.deepEqual(b.mermaNormal, { productos: 1, gramos: 10, vendidos: 500 });
+  assert.deepEqual(b.unidadesFaltantes.map(x => [x.nombre, x.perdida]), [['TAPA PLANA 50 ML', 1]]);
+  assert.deepEqual(b.bajas.map(x => [x.nombre, x.cantidad, x.valor]), [['TAPA PLANA 50 ML', 2, 6000]]);
+  const t = require('../cuadre').textoBalance(b);
+  assert.match(t, /4 de 4 productos cuadran/);
+  assert.match(t, /OMBRE NOMADE\* — 30 gr de 100 vendidos \(30%\)/);
+  assert.match(t, /TAPA PLANA 50 ML\* — 1 uds/);
+  assert.match(t, /Defectuosos.*TAPA PLANA 50 ML: 2 uds/s);
+});
