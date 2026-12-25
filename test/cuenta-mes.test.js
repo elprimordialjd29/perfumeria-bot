@@ -210,3 +210,21 @@ test('sueldo de Michell por fechas: si antes ganaba menos, no se cuenta como fal
     assert.equal(feb.pendientes.length, 0);
   } finally { FIJOS.michell = antes; }
 });
+
+test('auditoría: costo absurdo del alcohol ($800 el gr) se corrige con el costo de compra ($9)', () => {
+  const M = (fecha, nombre, concepto, cant, costo) => ['1', nombre, String(cant), concepto, '', 'Admin', fecha, '10:00', String(costo), '1'];
+  const movimientos = [
+    M('2025-10-20', 'ALCOHOL', 'Compra', 20000, 9), M('2026-02-01', 'ALCOHOL', 'Compra', 20000, 9), M('2026-05-01', 'ALCOHOL', 'Compra', 20000, 10),
+    M('2025-12-10', 'ALCOHOL', 'Producto Vendido', -180, 144000), // 800 el gr: absurdo
+    M('2025-12-11', 'ALCOHOL', 'Producto Vendido', -100, 900),    // 9 el gr: normal
+    M('2025-12-12', 'TAPA BALA 50ML', 'Producto Vendido', -1, 5000),
+  ];
+  const r = datosDelMes({ movimientos, porMes: [], mes: '2025-12' });
+  assert.equal(r.costoVendido, 180 * 9 + 900 + 5000);
+  assert.equal(r.correcciones.length, 1);
+  assert.equal(r.correcciones[0].nombre, 'ALCOHOL');
+  assert.equal(r.correcciones[0].antes, 144000);
+  assert.equal(r.correcciones[0].despues, 1620);
+  const c = armarCuentaMes({ mes: '2025-12', hoy: '2026-12-25', ventas: 100000, gastos: [], ...r });
+  assert.ok(c.avisos.some(a => /ALCOHOL/.test(a) && /corregido/i.test(a)));
+});

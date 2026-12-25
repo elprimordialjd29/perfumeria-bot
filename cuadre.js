@@ -53,6 +53,38 @@ function armarCuadre({ movimientos = [], facturas = [], comprasInsumo = [], sald
   };
 }
 
+
+/**
+ * Costo de lo vendido por mes, corrigiendo líneas con costo absurdo: si el costo por unidad de una
+ * venta es más de 10 veces el costo de compra mediano del producto, se usa el de compra.
+ * (Ej.: ALCOHOL a $800 el gr en VectorPOS cuando se compra a $9.)
+ */
+function costosVendidos(movimientos = []) {
+  const col = (f, i) => String(f[i] ?? '').trim();
+  const compras = new Map();
+  for (const m of movimientos) if (/^compra$/i.test(col(m, 3))) {
+    const u = numeroCO(m[8]); if (u > 0) (compras.get(col(m, 1)) || compras.set(col(m, 1), []).get(col(m, 1))).push(u);
+  }
+  const mediana = (l) => { const a = [...l].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+  const porMes = {}, corr = new Map();
+  for (const m of movimientos) {
+    if (!/vendido/i.test(col(m, 3))) continue;
+    const mes = col(m, 6).slice(0, 7), nombre = col(m, 1), q = Math.abs(numeroCO(m[2])), costo = numeroCO(m[8]);
+    let usado = costo;
+    const lista = compras.get(nombre);
+    if (lista && lista.length && q > 0) {
+      const med = mediana(lista);
+      if (costo / q > med * 10 && costo >= 10000) {
+        usado = q * med;
+        const k = `${nombre}|${mes}`, x = corr.get(k) || { nombre, mes, lineas: 0, antes: 0, despues: 0, unidadVectorPOS: Math.round(costo / q), unidadCompra: med };
+        x.lineas++; x.antes += costo; x.despues += usado; corr.set(k, x);
+      }
+    }
+    porMes[mes] = (porMes[mes] || 0) + usado;
+  }
+  return { porMes, correcciones: [...corr.values()].map(x => ({ ...x, antes: Math.round(x.antes), despues: Math.round(x.despues) })) };
+}
+
 const LINEA = '━━━━━━━━━━━━━━━━━━';
 
 function textoCuadre(r, { desde, hasta }) {
@@ -343,4 +375,4 @@ function esPreguntaCuadre(t) {
   return /\bcuadr(e|a|an|en|ar)\b/.test(x) || /diferencias?\b.*(compras?|inventario|ventas?)/.test(x);
 }
 
-module.exports = { armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, resumenCuadre, esPreguntaCuadre };
+module.exports = { costosVendidos, armarCuadre, textoCuadre, armarHistoria, textoHistoria, balanceProductos, textoBalance, resumenCuadre, esPreguntaCuadre };

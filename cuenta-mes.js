@@ -37,7 +37,7 @@ function grupoGasto(g) {
  * @param gastos [{fecha, concepto, valor, proveedor, detalle}] · diasMoises días como cajero
  * @param faltanteNeto faltantes − sobrantes de los conteos del mes (al costo)
  */
-function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], diasMoises = 0, faltanteNeto = 0 }) {
+function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], diasMoises = 0, faltanteNeto = 0, correcciones = [] }) {
   const diasMes = diasDelMes(mes);
   const cerrado = hoy.slice(0, 7) > mes;
   const dias = cerrado ? diasMes : Math.max(1, Math.min(diasMes, +hoy.slice(8, 10)));
@@ -57,6 +57,7 @@ function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], d
   const moises = { dias: diasMoises, esperado: diasMoises * FIJOS.moisesDia, anotado: g.moises };
   const pendientes = [], avisos = [];
   if (g.michell < michellMes) pendientes.push({ quien: 'Michell', falta: michellMes - g.michell, detalle: `sueldo $${fp(michellMes)} · anotado $${fp(g.michell)}` });
+  for (const k of correcciones) avisos.push(`🔧 Costo corregido: ${k.nombre} estaba en VectorPOS a $${fp(k.unidadVectorPOS)} por unidad y se compra a $${fp(k.unidadCompra)}; en ${k.lineas} ventas el costo bajó de $${fp(k.antes)} a $${fp(k.despues)}. Arregla el costo del producto en VectorPOS.`);
   const costoSospechoso = ventas > 0 && costoVendido > ventas * 0.8;
   if (costoSospechoso) avisos.push(`📦 El costo de lo vendido ($${fp(costoVendido)}) es casi igual o mayor que las ventas ($${fp(ventas)}): hay costos mal puestos en los productos de VectorPOS ese mes. El resultado de este mes no es confiable.`);
   if (g.arriendo < arriendo) pendientes.push({ quien: 'Arriendo', falta: arriendo - g.arriendo, detalle: `arriendo y administración $${fp(arriendo)} · anotado $${fp(g.arriendo)}` });
@@ -70,7 +71,7 @@ function armarCuentaMes({ mes, hoy, ventas = 0, costoVendido = 0, gastos = [], d
   return {
     mes, nombre: nombreMes(mes), cerrado, dias, diasMes,
     ventas: Math.round(ventas), costoVendido: Math.round(costoVendido), margenBruto: Math.round(margenBruto), pctMargen,
-    gastos: g, faltanteNeto: Math.round(faltanteNeto), moises, arriendo, michellMes, costoSospechoso,
+    correcciones, gastos: g, faltanteNeto: Math.round(faltanteNeto), moises, arriendo, michellMes, costoSospechoso,
     pendientes, totalPendiente, avisos,
     resultadoAnotado, resultadoReal: resultadoAnotado - totalPendiente,
     fijosMes, equilibrio, equilibrioDia: Math.round(equilibrio / diasMes),
@@ -152,14 +153,13 @@ function mesDePregunta(t, hoy) {
 
 /** Costo de lo vendido del mes (filas de Movimientos) y faltante neto de los conteos (sin valores imposibles). */
 function datosDelMes({ movimientos = [], porMes = [], mes }) {
-  const { numeroCO } = require('./perdidas');
-  let costoVendido = 0;
-  for (const m of movimientos) {
-    if (!String(m[6] || '').startsWith(mes) || !/vendido/i.test(String(m[3] || ''))) continue;
-    costoVendido += numeroCO(m[8]);
-  }
+  const cv = require('./cuadre').costosVendidos(movimientos);
   const x = porMes.find(p => p.mes === mes);
-  return { costoVendido: Math.round(costoVendido), faltanteNeto: x ? Math.round(x.faltante - x.sobrante) : 0 };
+  return {
+    costoVendido: Math.round(cv.porMes[mes] || 0),
+    correcciones: cv.correcciones.filter(c => c.mes === mes),
+    faltanteNeto: x ? Math.round(x.faltante - x.sobrante) : 0,
+  };
 }
 
 /**
