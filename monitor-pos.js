@@ -960,10 +960,9 @@ function _getUmbral(nombre, medida, categoria) {
  * Retorna emoji + texto de nivel según saldo real vs umbrales del producto.
  */
 function getNivelAlerta(nombre, medida, saldo, categoria) {
-  if (saldo <= 0) return '🚨 AGOTADO';
-  const u = _getUmbral(nombre, medida, categoria);
-  if (saldo <= u.critico) return '🔴 CRÍTICO';
-  return '🟠 BAJO';
+  const cat = categoria || _inferirCategoria(nombre, medida);
+  const nivel = require('./nivel-stock').nivelStock(saldo, _getUmbral(nombre, medida, categoria), cat);
+  return { AGOTADO: '🚨 AGOTADO', 'CRÍTICO': '🔴 CRÍTICO', BAJO: '🟠 BAJO', OK: '🟢 OK' }[nivel];
 }
 
 /** Formatea un monto en pesos colombianos (enteros, sin decimales) */

@@ -82,3 +82,17 @@ test('gastos: las bolsas («Envases y empaques») son gasto; solo se aparta la c
   assert.equal(d.mes.gastos, 210000);
   assert.deepEqual(d.gastosExcluidos, [{ concepto: 'COMPRA DE MERCANCÍA', valor: 900000 }]);
 });
+
+test('armarDecisiones: los insumos (alcohol, etc.) no salen en Decisiones, pero su costo sí cuenta', () => {
+  const d = armarDecisiones({
+    inventario: [...INV, { nombre: 'ALCOHOL', codigo: 'I1', categoria: 'INSUMOS', saldo: 5000, costoUnidad: 10 }],
+    ventas60: [{ nombre: 'ALCOHOL', cantidad: 900 }],
+    ventas30: [],
+    ventasMes: [{ nombre: 'ALCOHOL', cantidad: 300 }],
+    gastos: [],
+    totalMes: 0,
+  });
+  assert.deepEqual(d.productos.map(p => p.nombre), ['CREED SILVER', 'TAPA PLANA 10 ML', 'QUIETO']);
+  assert.equal(d.mes.costoVendido, 3000); // 300 × 10: el alcohol vendido sigue siendo costo
+  assert.deepEqual(d.sinUnir, []);
+});

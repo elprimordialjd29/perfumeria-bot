@@ -2786,7 +2786,8 @@ async function reporteRestock(soloAgotados = true) {
         const nivel = monitor.getNivelAlerta(p.nombre, p.medida, p.saldo, p.categoria);
         return nivel.includes('AGOTADO') || nivel.includes('CRÍTICO');
       }
-      // Todos los bajos según umbrales
+      // Todos los bajos según umbrales (originales y réplicas: solo cuando se agotan)
+      if (require('./nivel-stock').SE_REPONE_AL_AGOTARSE.test(p.categoria || '')) return p.saldo <= 0;
       if (p.medida && (p.medida.toLowerCase().includes('gr') || p.medida.toLowerCase().includes('ml'))) {
         return p.saldo < 500;
       }

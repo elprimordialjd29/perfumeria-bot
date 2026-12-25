@@ -263,7 +263,7 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
       const inv = await monitor.consultarTodoInventario({ fresco: req.query.fresco === '1' }) || [];
       const productos = inv.map(p => {
         const u = monitor.getUmbral(p.nombre, p.medida, p.categoria);
-        const estado = p.saldo <= 0 ? 'Agotado' : p.saldo <= u.critico ? 'Crítico' : p.saldo <= u.alerta ? 'Bajo' : 'OK';
+        const estado = { AGOTADO: 'Agotado', 'CRÍTICO': 'Crítico', BAJO: 'Bajo', OK: 'OK' }[require('./nivel-stock').nivelStock(p.saldo, u, p.categoria || '')];
         const rep = estado === 'OK' ? null : monitor.calcularReposicion(p);
         return {
           categoria: p.categoria || 'OTROS', nombre: p.nombre, codigo: p.codigo || '', saldo: p.saldo, medida: p.medida || '',

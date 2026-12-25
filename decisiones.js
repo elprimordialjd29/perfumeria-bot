@@ -4,6 +4,8 @@ const DIAS_VENTANA = 60;
 const GUARDAR_MS = 10 * 60 * 1000;
 // Solo la compra de mercancía se aparta: su costo ya está en «costo de lo vendido». Bolsas, aseo, etc. sí son gasto
 const ES_MERCANCIA = /mercanc[ií]a/i;
+// Los insumos (alcohol, fijador…) se gastan preparando: no se compran ni se promocionan como un producto
+const ES_INSUMO = /insumo/i;
 
 const porNombre = (lista) => {
   const m = new Map();
@@ -27,6 +29,7 @@ function armarDecisiones({ inventario, ventas60, ventas30, ventasMes, gastos, to
     vendidoReciente: v30.get(p.nombre) || 0,
     diasDesdeCompra: null, // VectorPOS no da la fecha de la última compra por producto
   }));
+  // El costo del mes incluye los insumos vendidos; la lista de Decisiones no los muestra
   let costoVendido = 0;
   for (const p of productos) costoVendido += (vMes.get(p.nombre) || 0) * p.costoUnidad;
   const gastosExcluidos = [], gastosMes = [];
@@ -39,7 +42,7 @@ function armarDecisiones({ inventario, ventas60, ventas30, ventasMes, gastos, to
   return {
     diasVentana: DIAS_VENTANA,
     mes: { ventas: ventasDelMes, costoVendido: Math.round(costoVendido), gastos: gastosMes.reduce((s, g) => s + g.valor, 0) },
-    productos,
+    productos: productos.filter(p => !ES_INSUMO.test(p.categoria)),
     gastosExcluidos,
     sinUnir,
   };
