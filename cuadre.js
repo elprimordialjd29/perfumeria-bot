@@ -93,96 +93,118 @@ const normNombre = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u03
 const ES_SERVICIO = /^(prep|preparaci|adicional|recarga|servicio|domicilio)/i;
 
 /**
- * Validación desde que hay información: para cada producto, stock anterior (su primer conteo)
- * + compras − ventas − faltantes + sobrantes ± otros movimientos = stock de hoy en VectorPOS.
- * Y cada venta del reporte de ventas comparada con lo que descontó del inventario.
- * @param movimientos todas las filas de «Movimientos Insumos» desde el inicio
- * @param saldos «Saldo por fecha» de hoy · @param ventasProducto [{nombre, cantidad, valor}] del mismo período
+ * Validación desde que hay ventas. VectorPOS calcula en cada conteo la diferencia entre lo que
+ * debía haber (stock + compras − ventas) y lo contado, y la guarda como Faltante o Sobrante: esas
+ * filas son el cruce de ventas contra stock. Lo contado antes de la primera venta es el stock anterior.
+ * @param movimientos todas las filas de «Movimientos Insumos» · @param saldos «Saldo por fecha» de hoy
+ * @param ventasProducto [{nombre, cantidad, valor}] del reporte de ventas del mismo período
  */
 function armarHistoria({ movimientos = [], saldos = [], ventasProducto = [] }) {
   const filas = movimientos.filter(m => c(m, 0) && c(m, 3)).map(m => ({
-    codigo: c(m, 0), nombre: c(m, 1), cantidad: numeroCO(m[2]), concepto: c(m, 3), detalle: c(m, 4), fecha: c(m, 6), hora: c(m, 7), costo: numeroCO(m[8]),
-  })).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
-  const enSaldos = new Map(saldos.filter(s => c(s, 0)).map(s => [c(s, 0), s]));
-  const libro = new Map();
-  let valorAnterior = 0, valorCompras = 0, costoVendido = 0;
-  for (const f of filas) {
-    if (/vendido/i.test(f.concepto)) costoVendido += f.costo;
-    if (!enSaldos.has(f.codigo)) continue; // servicios y recetas: no son inventario
-    let p = libro.get(f.codigo);
-    if (!p) {
-      p = { codigo: f.codigo, nombre: f.nombre, anterior: 0, compras: 0, vendido: 0, descontadoDirecto: 0, faltante: 0, sobrante: 0, otros: 0, valorFaltante: 0, valorSobrante: 0, ultimoConteo: null };
-      libro.set(f.codigo, p);
-      // El primer movimiento es su conteo inicial: ese es el stock anterior
-      if (/registro inventario/i.test(f.concepto)) { p.anterior = f.cantidad; valorAnterior += f.costo; continue; }
+    codigo: c(m, 0), nombre: c(m, 1), cantidad: numeroCO(m[2]), concepto: c(m, 3), fecha: c(m, 6), hora: c(m, 7), costo: numeroCO(m[8]),
+  })).sort((x, y) => (x.fecha + x.hora).localeCompare(y.fecha + y.hora));
+  const saldo = new Map(saldos.filter(x => c(x, 0)).map(x => [c(x, 0), x]));
+  const es = (f, re) => re.test(f.concepto);
+  const REG = /registro inventario/i, VEN = /vendido/i, COMPRA = /^compra$/i, DIF = /faltante|sobrante/i;
+  const desde = filas.filter(f => es(f, VEN)).map(f => f.fecha)[0] || filas[0]?.fecha || null;
+  const inv = filas.filter(f => saldo.has(f.codigo));
+  const antes = inv.filter(f => f.fecha < desde), despues = inv.filter(f => f.fecha >= desde);
+
+  // Stock anterior: el último conteo de cada producto antes de la primera venta
+  const anterior = new Map();
+  for (const f of antes) if (es(f, REG)) anterior.set(f.codigo, f.costo);
+  // Costo normal por unidad de cada producto (compras y conteos), para detectar valores imposibles
+  const costos = new Map();
+  for (const f of inv) {
+    const u = es(f, COMPRA) ? f.costo : es(f, REG) && f.cantidad > 0 ? f.costo / f.cantidad : 0;
+    if (u > 0) costos.set(f.codigo, [...(costos.get(f.codigo) || []), { fecha: f.fecha, u }]);
+  }
+  /** Costo normal antes de esa fecha (mediana baja: un precio nuevo y alto no la mueve) */
+  const costoNormal = (cod, fecha) => {
+    const o = (costos.get(cod) || []).filter(x => x.fecha < fecha).map(x => x.u).sort((x, y) => x - y);
+    return o.length ? o[Math.floor((o.length - 1) / 2)] : 0;
+  };
+
+  const unidad = (cod) => unidadDe(c(saldo.get(cod), 3));
+  const porProducto = new Map(), porMes = new Map(), raros = [];
+  let totalFaltante = 0, totalSobrante = 0;
+  for (const f of despues.filter(x => es(x, DIF))) {
+    const normal = costoNormal(f.codigo, f.fecha);
+    if (normal > 0 && f.cantidad > 0 && f.costo >= 1000000 && f.costo / f.cantidad > normal * 10) { // un error de digitación, no una pérdida
+      raros.push({ nombre: f.nombre, concepto: f.concepto, cantidad: f.cantidad, unidad: unidad(f.codigo), fecha: f.fecha, valor: Math.round(f.costo), valorReal: Math.round(f.cantidad * normal) });
+      continue;
     }
-    if (/registro inventario/i.test(f.concepto)) p.ultimoConteo = f.fecha;
-    else if (/^compra$/i.test(f.concepto)) { p.compras += f.cantidad; valorCompras += f.cantidad * f.costo; }
-    else if (/vendido/i.test(f.concepto)) { p.vendido -= f.cantidad; if (!/^preparaci/i.test(f.detalle)) p.descontadoDirecto -= f.cantidad; }
-    else if (/faltante/i.test(f.concepto)) { p.faltante += f.cantidad; p.valorFaltante += f.costo; }
-    else if (/sobrante/i.test(f.concepto)) { p.sobrante += f.cantidad; p.valorSobrante += f.costo; }
-    else p.otros += f.cantidad;
+    const falta = /faltante/i.test(f.concepto);
+    const p = porProducto.get(f.codigo) || { nombre: f.nombre, unidad: unidad(f.codigo), cantidad: 0, valor: 0 };
+    p.cantidad += falta ? f.cantidad : -f.cantidad; p.valor += falta ? f.costo : -f.costo;
+    porProducto.set(f.codigo, p);
+    const mes = porMes.get(f.fecha.slice(0, 7)) || { mes: f.fecha.slice(0, 7), faltante: 0, sobrante: 0 };
+    if (falta) { mes.faltante += f.costo; totalFaltante += f.costo; } else { mes.sobrante += f.costo; totalSobrante += f.costo; }
+    porMes.set(mes.mes, mes);
   }
-  const r2 = n => Math.round(n * 100) / 100;
-  const productos = [...libro.values()].map(p => {
-    const s = enSaldos.get(p.codigo);
-    const esperado = r2(p.anterior + p.compras - p.vendido - p.faltante + p.sobrante + p.otros);
-    const saldoHoy = numeroCO(s[6]);
-    const { descontadoDirecto, ...resto } = p;
-    return {
-      ...resto, unidad: unidadDe(c(s, 3)), vendido: r2(p.vendido), esperado, saldoHoy, cuadra: Math.abs(esperado - saldoHoy) < 0.5,
-      valorFaltante: Math.round(p.valorFaltante), valorSobrante: Math.round(p.valorSobrante), _directo: r2(descontadoDirecto),
-    };
-  });
-  const porNombre = new Map(productos.map(p => [normNombre(p.nombre), p]));
-  const ventasSinDescontar = [], ventasSinInventario = [];
-  for (const v of ventasProducto) {
-    const p = porNombre.get(normNombre(v.nombre));
-    if (!p) { if (!ES_SERVICIO.test(v.nombre.trim())) ventasSinInventario.push(v); continue; }
-    if (Math.abs(v.cantidad - p._directo) > 0.5) ventasSinDescontar.push({ nombre: p.nombre, unidad: p.unidad, vendido: v.cantidad, descontado: p._directo });
+
+  // Desde el último conteo de cada producto, las entradas y salidas deben llevar al saldo de hoy
+  const ultimo = new Map();
+  inv.forEach((f, i) => { if (es(f, REG)) ultimo.set(f.codigo, i); });
+  const noCuadran = [];
+  for (const [cod, i] of ultimo) {
+    let esperado = inv[i].cantidad;
+    for (const f of inv.slice(i + 1)) if (f.codigo === cod && !es(f, REG) && !es(f, DIF)) esperado += f.cantidad;
+    esperado = Math.round(esperado * 100) / 100;
+    const hoy = numeroCO(saldo.get(cod)[6]);
+    if (Math.abs(esperado - hoy) >= 0.5) noCuadran.push({ nombre: inv[i].nombre, unidad: unidad(cod), esperado, saldoHoy: hoy });
   }
-  productos.forEach(p => delete p._directo);
-  const desde = filas[0]?.fecha || null;
+
+  const enInventario = new Set(saldos.map(x => normNombre(c(x, 1))));
+  const vendidos = new Set(despues.filter(f => es(f, VEN)).map(f => f.codigo));
   return {
-    desde, productos,
-    noCuadran: productos.filter(p => !p.cuadra),
-    faltantes: productos.filter(p => p.valorFaltante - p.valorSobrante > 0).sort((a, b) => (b.valorFaltante - b.valorSobrante) - (a.valorFaltante - a.valorSobrante)),
-    valorAnterior: Math.round(valorAnterior), valorCompras: Math.round(valorCompras), costoVendido: Math.round(costoVendido),
-    totalFaltante: productos.reduce((t, p) => t + p.valorFaltante, 0),
-    totalSobrante: productos.reduce((t, p) => t + p.valorSobrante, 0),
-    nuncaContados: productos.filter(p => !p.ultimoConteo && p.vendido > 0).length,
-    ventasSinDescontar: ventasSinDescontar.sort((a, b) => Math.abs(b.vendido - b.descontado) - Math.abs(a.vendido - a.descontado)),
-    ventasSinInventario,
+    desde,
+    valorAnterior: Math.round([...anterior.values()].reduce((t, v) => t + v, 0)),
+    valorCompras: Math.round(despues.filter(f => es(f, COMPRA)).reduce((t, f) => t + f.cantidad * f.costo, 0)),
+    costoVendido: Math.round(filas.filter(f => f.fecha >= desde && es(f, VEN)).reduce((t, f) => t + f.costo, 0)),
+    totalFaltante: Math.round(totalFaltante), totalSobrante: Math.round(totalSobrante),
+    faltantes: [...porProducto.values()].filter(p => p.valor > 0).map(p => ({ ...p, cantidad: Math.round(p.cantidad * 10) / 10, valor: Math.round(p.valor) })).sort((x, y) => y.valor - x.valor),
+    porMes: [...porMes.values()].sort((x, y) => x.mes.localeCompare(y.mes)).map(x => ({ mes: x.mes, faltante: Math.round(x.faltante), sobrante: Math.round(x.sobrante) })),
+    raros,
+    conteosNegativos: inv.filter(f => es(f, REG) && f.cantidad < 0).map(f => ({ nombre: f.nombre, cantidad: f.cantidad, unidad: unidad(f.codigo), fecha: f.fecha })),
+    noCuadran, revisados: ultimo.size,
+    sinConteo: [...vendidos].filter(k => !ultimo.has(k)).length,
+    ventasSinInventario: ventasProducto.filter(v => !ES_SERVICIO.test(String(v.nombre).trim()) && !enInventario.has(normNombre(v.nombre))),
   };
 }
 
-function textoHistoria(h, { hasta }) {
-  let t = `🧮 *VALIDACIÓN DESDE EL INICIO*\n_${h.desde} → ${hasta} · stock anterior + compras − ventas, contra los conteos_\n\n`;
-  t += `📦 Stock anterior (primer conteo): *$${fp(h.valorAnterior)}*\n`;
-  t += `🛒 Compras: *$${fp(h.valorCompras)}*\n`;
-  t += `💸 Costo de lo vendido: *$${fp(h.costoVendido)}*\n\n`;
-  t += h.noCuadran.length
-    ? `⚠️ *${h.noCuadran.length} productos no cuadran* en el sistema (stock anterior + compras − ventas ± conteos ≠ stock de hoy):\n` +
-      h.noCuadran.slice(0, 8).map(p => `• ${p.nombre}: debería haber ${fp(p.esperado)} ${p.unidad} y VectorPOS dice ${fp(p.saldoHoy)}`).join('\n') + '\n'
-    : `✅ El sistema cuadra en los ${h.productos.length} productos: stock anterior + compras − ventas ± conteos = stock de hoy.\n`;
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const nombreMes = (m) => `${MESES[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 
+function textoHistoria(h, { hasta }) {
   const neto = h.totalFaltante - h.totalSobrante;
+  let t = `🧮 *VALIDACIÓN DESDE QUE HAY VENTAS*\n_${h.desde} → ${hasta} · lo que debía haber contra lo que se contó_\n\n`;
+  t += `📦 Stock anterior (contado antes de la primera venta): *$${fp(h.valorAnterior)}*\n`;
+  t += `🛒 Compras: *$${fp(h.valorCompras)}*\n`;
+  t += `💸 Costo de lo vendido: *$${fp(h.costoVendido)}*\n`;
   t += `\n${LINEA}\n🔍 *LO QUE ENCONTRARON LOS CONTEOS*\n`;
-  t += `🔴 Faltó: *$${fp(h.totalFaltante)}*\n🟢 Sobró: *$${fp(h.totalSobrante)}*\n📉 *Pérdida neta: $${fp(neto)}*`;
-  if (h.costoVendido > 0) t += ` · ${Math.round((neto / h.costoVendido) * 100)}% del costo de lo vendido`;
+  t += `🔴 Faltó: *$${fp(h.totalFaltante)}*\n🟢 Sobró: *$${fp(h.totalSobrante)}*\n`;
+  t += `📉 *Pérdida neta: $${fp(neto)}*`;
+  if (h.costoVendido > 0) t += ` · ${(Math.round((neto / h.costoVendido) * 1000) / 10).toString().replace('.', ',')}% del costo de lo vendido`;
   t += '\n';
+  if (h.porMes.length) {
+    t += `\n*Mes por mes (neto)*\n`;
+    for (const x of h.porMes) { const n = x.faltante - x.sobrante; t += `${n > 0 ? '🔴' : '🟢'} ${nombreMes(x.mes)}: ${n > 0 ? '' : '+'}$${fp(Math.abs(n))} ${n > 0 ? 'faltó' : 'sobró'}\n`; }
+  }
   if (h.faltantes.length) {
     t += `\n*Lo que más falta (neto)*\n`;
-    h.faltantes.slice(0, 15).forEach((p, i) => { t += `${i + 1}. *${p.nombre}* — ${fp(p.faltante - p.sobrante)} ${p.unidad} · $${fp(p.valorFaltante - p.valorSobrante)}\n`; });
+    h.faltantes.slice(0, 15).forEach((p, i) => { t += `${i + 1}. *${p.nombre}* — ${fp(p.cantidad)} ${p.unidad} · $${fp(p.valor)}\n`; });
     if (h.faltantes.length > 15) t += `_…y ${h.faltantes.length - 15} más_\n`;
   }
-  t += `\n${LINEA}\n🧾 *VENTAS CONTRA INVENTARIO*\n`;
-  if (h.ventasSinDescontar.length) {
-    t += `⚠️ ${h.ventasSinDescontar.length} productos: lo que dice el reporte de ventas no es lo que salió del inventario:\n`;
-    h.ventasSinDescontar.slice(0, 10).forEach(v => { t += `• *${v.nombre}*: vendió ${fp(v.vendido)} ${v.unidad}, descontó ${fp(v.descontado)}\n`; });
-  } else t += `✅ Cada venta descontó su producto del inventario.\n`;
-  if (h.ventasSinInventario.length) t += `❗ ${h.ventasSinInventario.length} productos vendidos que no existen en el inventario: ${h.ventasSinInventario.slice(0, 6).map(v => v.nombre).join(', ')}${h.ventasSinInventario.length > 6 ? '…' : ''}\n`;
-  if (h.nuncaContados > 0) t += `\n👀 ${h.nuncaContados} productos se han vendido y nunca se han vuelto a contar: sus faltantes aún no se conocen.\n`;
+  t += `\n${LINEA}\n🛠️ *PARA CORREGIR EN VECTORPOS*\n`;
+  let algo = false;
+  for (const x of h.raros) { algo = true; t += `• *${x.nombre}* (${x.fecha}): faltante de ${fp(x.cantidad)} ${x.unidad} valorado en $${fp(x.valor)}; a su costo normal serían $${fp(x.valorReal)}. No lo sumé.\n`; }
+  for (const x of h.conteosNegativos) { algo = true; t += `• *${x.nombre}*: conteo digitado en negativo (${fp(x.cantidad)} ${x.unidad}) el ${x.fecha}.\n`; }
+  for (const x of h.noCuadran.slice(0, 8)) { algo = true; t += `• *${x.nombre}*: desde su último conteo debería haber ${fp(x.esperado)} ${x.unidad} y VectorPOS dice ${fp(x.saldoHoy)}.\n`; }
+  if (h.ventasSinInventario.length) { algo = true; t += `• Se venden y no existen en el inventario (no descuentan nada): ${h.ventasSinInventario.slice(0, 8).map(v => `${v.nombre} (${fp(v.cantidad)})`).join(', ')}${h.ventasSinInventario.length > 8 ? '…' : ''}\n`; }
+  if (!algo) t += `✅ Nada que corregir.\n`;
+  if (h.noCuadran.length === 0) t += `✅ En los ${h.revisados} productos, desde su último conteo las entradas y salidas llevan exacto al saldo de hoy.\n`;
+  if (h.sinConteo > 0) t += `👀 ${h.sinConteo} productos vendidos nunca se han contado: sus faltantes aún no se conocen.\n`;
   return t;
 }
 

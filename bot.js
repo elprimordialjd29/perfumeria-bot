@@ -644,11 +644,7 @@ async function postIniciar() {
         if (hecha === process.env.EXPLORAR) return;
         await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
         const exp = require('./explorar-pos');
-        if (/^cuadre-volcado/i.test(process.env.EXPLORAR)) { const d = await require('./cuadre-pos').leerHistoria(); const b = require('zlib').gzipSync(JSON.stringify(d)).toString('base64'); const n = Math.ceil(b.length / 1500); console.log(`📦 VOLCADO ${n} ${b.length}`); for (let i = 0; i < n; i++) { console.log(`📦${i}/${n}:${b.slice(i * 1500, (i + 1) * 1500)}`); await new Promise(r => setTimeout(r, 120)); } console.log('📦 FIN'); }
-        else if (/^cuadre-inicio/i.test(process.env.EXPLORAR)) { const v = await require('./cuadre-pos').validacionDesdeInicio(); console.log('🧮 Validación (prueba)', JSON.stringify({ filas: v.filas, desde: v.h.desde, productos: v.h.productos.length, noCuadran: v.h.noCuadran.map(p => [p.nombre, p.anterior, p.compras, p.vendido, p.faltante, p.sobrante, p.otros, p.esperado, p.saldoHoy]), anterior: v.h.valorAnterior, compras: v.h.valorCompras, costoVendido: v.h.costoVendido, faltante: v.h.totalFaltante, sobrante: v.h.totalSobrante, sinDescontar: v.h.ventasSinDescontar, sinInventario: v.h.ventasSinInventario.map(x => [x.nombre, x.cantidad]), nunca: v.h.nuncaContados, top: v.h.faltantes.slice(0, 25).map(p => [p.nombre, p.faltante - p.sobrante, p.unidad, p.valorFaltante - p.valorSobrante]) })); }
-        else if (/^cuadre-historia/i.test(process.env.EXPLORAR)) await require('./cuadre-pos').resumenHistoria();
-        else if (/^cuadre-real/i.test(process.env.EXPLORAR)) { const c = await require('./cuadre-pos').cuadreDelMes(); console.log('🧮 Cuadre (prueba)', JSON.stringify({ filas: c.filas, compras: c.r.compras, costoVendido: c.r.costoVendido, faltante: c.r.totalFaltante, sobrante: c.r.totalSobrante, contados: c.r.contados, negativos: c.r.negativos.length })); console.log(c.texto); }
-        else if (/revisar-perdidas/i.test(process.env.EXPLORAR)) {
+        if (/revisar-perdidas/i.test(process.env.EXPLORAR)) {
           const r = await require('./perdidas').revisar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }).catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))) });
           console.log('🔎 Pérdidas: primera revisión', JSON.stringify({ primeraVez: r.cambios?.primeraVez, resumen: r.resumen, aviso: !!r.mensaje }));
         } else if (/perdidas/i.test(process.env.EXPLORAR)) await require('./perdidas-pos').probar();
