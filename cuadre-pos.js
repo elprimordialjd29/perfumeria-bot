@@ -123,3 +123,51 @@ async function validacionDesdeInicio() {
 }
 
 module.exports = { leerCuadre, cuadreDelMes, leerHistoria, validacionDesdeInicio };
+
+/** Prueba temporal (solo lectura): kardex de unos productos contra los movimientos leídos. */
+async function probarKardex(nombres) {
+  const { ponerCandado } = require('./explorar-pos');
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const datos = await leerHistoria();
+  const { browser, page } = await monitor.crearSesionPOS();
+  try {
+    await ponerCandado(page, []);
+    for (const nombre of nombres) {
+      await page.goto(`${base}/index.php?r=insumos/kardex`, { waitUntil: 'networkidle2', timeout: 45000 });
+      const campo = await page.evaluate(() => { const i = document.querySelector('[name="nombre[]"]'); return i ? { tag: i.tagName, tipo: i.type, opciones: i.tagName === 'SELECT' ? i.options.length : null, clase: i.className } : null; });
+      console.log('🔬 campo', JSON.stringify(campo));
+      const ok = await page.evaluate((n) => {
+        const i = document.querySelector('[name="nombre[]"]');
+        if (!i) return 'sin campo';
+        if (i.tagName === 'SELECT') {
+          const o = [...i.options].find(o => o.text.replace(/\s+/g, ' ').trim().toUpperCase() === n.toUpperCase());
+          if (!o) return 'sin opción';
+          [...i.options].forEach(x => { x.selected = false; }); o.selected = true; i.dispatchEvent(new Event('change', { bubbles: true }));
+          if (window.jQuery) window.jQuery(i).val(o.value).trigger('change');
+          return 'select ' + o.value;
+        }
+        i.value = n; i.dispatchEvent(new Event('input', { bubbles: true })); return 'texto';
+      }, nombre);
+      const f = await page.$('[name="fecha[fecha]"]');
+      if (f) await page.evaluate((h) => { document.querySelector('[name="fecha[fecha]"]').value = h; }, monitor.fechaHoy());
+      await page.evaluate(() => { const b = [...document.querySelectorAll('button, input[type=button], input[type=submit], a')].find(x => /^consultar$/i.test((x.innerText || x.value || '').trim())); b?.click(); });
+      const kx = await esperarFilas(page, ['Concepto', 'Saldo'], 40);
+      console.log('🔬 kardex', nombre, ok, kx.length);
+      const mov = datos.movimientos.filter(m => String(m[1]).trim().toUpperCase() === nombre.toUpperCase());
+      const clave = (fecha, cant) => `${fecha}|${Math.round(Math.abs(require('./perdidas').numeroCO(cant)) * 10)}`;
+      const enMov = new Map(); for (const m of mov) { const k = clave(m[6], m[2]); enMov.set(k, (enMov.get(k) || 0) + 1); }
+      let faltan = 0;
+      for (const r of kx) {
+        const cant = require('./perdidas').numeroCO(r[2]) || require('./perdidas').numeroCO(r[3]);
+        const k = clave(String(r[0]).slice(0, 10), String(cant));
+        if (enMov.get(k)) enMov.set(k, enMov.get(k) - 1);
+        else { faltan++; if (faltan <= 40) console.log('🔬 solo-kardex', nombre, r.join('|').slice(0, 200)); }
+      }
+      const sobran = [...enMov.entries()].filter(([, v]) => v > 0);
+      console.log('🔬 resumen', nombre, JSON.stringify({ kardex: kx.length, movimientos: mov.length, soloKardex: faltan, soloMovimientos: sobran.length, ejemploSoloMov: sobran.slice(0, 15), primeras: kx.slice(0, 4).map(r => r.join('|')), ultimas: kx.slice(-3).map(r => r.join('|')) }));
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+module.exports.probarKardex = probarKardex;

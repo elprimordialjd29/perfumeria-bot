@@ -644,7 +644,8 @@ async function postIniciar() {
         if (hecha === process.env.EXPLORAR) return;
         await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
         const exp = require('./explorar-pos');
-        if (/^balance-prueba/i.test(process.env.EXPLORAR)) { const v = await require('./cuadre-pos').validacionDesdeInicio(); const b = v.b; console.log('⚖️ Balance (prueba)', JSON.stringify({ cuadran: b.cuadran, total: b.productos.length, merma: b.mermaTotal, normal: b.mermaNormal, alta: b.mermaAlta.length, noCuadran: b.noCuadran.map(p => [p.nombre, p.inicio, p.compras, p.vendido, p.bajas, p.perdida, p.otros, p.esperado, p.hoy]) })); for (const l of v.texto.split('\n')) console.log('⚖️ ' + l); }
+        if (/^kardex-prueba/i.test(process.env.EXPLORAR)) await require('./cuadre-pos').probarKardex(['212 VIP BLACK', 'AHLI KARPOS', '360 MEN', 'OMBRE NOMADE']);
+        else if (/^balance-prueba/i.test(process.env.EXPLORAR)) { const v = await require('./cuadre-pos').validacionDesdeInicio(); const b = v.b; console.log('⚖️ Balance (prueba)', JSON.stringify({ cuadran: b.cuadran, total: b.productos.length, merma: b.mermaTotal, normal: b.mermaNormal, alta: b.mermaAlta.length, noCuadran: b.noCuadran.map(p => [p.nombre, p.inicio, p.compras, p.vendido, p.bajas, p.perdida, p.otros, p.esperado, p.hoy]) })); for (const l of v.texto.split('\n')) console.log('⚖️ ' + l); }
         else if (/revisar-perdidas/i.test(process.env.EXPLORAR)) {
           const r = await require('./perdidas').revisar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }).catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))) });
           console.log('🔎 Pérdidas: primera revisión', JSON.stringify({ primeraVez: r.cambios?.primeraVez, resumen: r.resumen, aviso: !!r.mensaje }));
