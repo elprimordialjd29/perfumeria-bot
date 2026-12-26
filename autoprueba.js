@@ -29,7 +29,7 @@ const OPCIONES = [
   ['50', '¿Cómo voy?'],            ['51', 'Cuenta del mes'],       ['52', 'Pendientes'],
   ['53', 'Mi inversión'],          ['54', 'Auditoría'],            ['55', 'Auditoría completa'],
   ['56', 'Cuadre'],                ['57', 'Pérdida por producto'], ['58', 'Descuadre por producto'],
-  ['59', 'Pérdidas en conteos'],   ['60', 'Diccionario'],
+  ['59', 'Pérdidas en conteos'],   ['60', 'Diccionario'],          ['61', 'Tickets de hoy'],
 ];
 
 // Señales de que el informe salió mal. «NaN» va con mayúsculas exactas y como palabra suelta

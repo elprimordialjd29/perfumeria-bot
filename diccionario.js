@@ -56,6 +56,12 @@ const ENTRADAS = [
     otras: ['ya terminaron de contar?', 'cuánto falta del conteo', 'avance del inventario físico'],
     responde: 'cuántos productos van contados y quién está contando' },
 
+  // ── VENTAS ──
+  { id: 'tickets', grupo: 'ventas', tag: '[TICKETS]', arg: 'YYYY-MM-DD', titulo: 'Ventas ticket por ticket',
+    frases: ['tickets de hoy', 'tickets de ayer', 'ventas ticket por ticket', 'qué se vendió en cada ticket', 'factura por factura', 'ventas discriminadas'],
+    otras: ['muéstrame cada venta con sus productos', 'qué compró cada cliente hoy', 'detalle de cada venta del día'],
+    responde: 'cada ticket del día con su hora, quién vendió y cada producto (originales por unidad, esencias en gramos, envases), anulados y si no cuadra' },
+
   // ── AYUDA ──
   { id: 'diccionario', grupo: 'ayuda', tag: '[DICCIONARIO]', titulo: 'Este diccionario',
     frases: ['diccionario', 'qué te puedo preguntar', 'lista de preguntas'],
@@ -93,6 +99,7 @@ function rutaDirecta(texto) {
   const t = String(texto || '').trim();
   if (!t) return null;
   if (esDiccionario(t)) return { id: 'diccionario', arg: '' };
+  if (require('./tickets').esPreguntaTickets(t)) return { id: 'tickets', arg: '' };
   if (require('./auditoria').esPreguntaAuditoria(t)) return { id: /complet|toda|entera|sin resumir|todos los hallazgos/i.test(t) ? 'auditoria_completa' : 'auditoria', arg: '' };
   if (require('./inversion').esPreguntaInversion(t) && !/borr|elimin|quit/i.test(t)) return { id: 'inversion', arg: '' }; // borrar lo hace inversion.atender
   if (require('./asistente').pideBriefing(t)) return { id: 'como_voy', arg: '' };
@@ -144,7 +151,7 @@ function textoDiccionario() {
   return t;
 }
 
-const SOLO_ADMIN = new Set(['cuenta', 'pendientes', 'inversion', 'auditoria', 'auditoria_completa', 'cuadre', 'perdida', 'descuadre', 'perdidas_conteos', 'conteo_estado']);
+const SOLO_ADMIN = new Set(['tickets', 'cuenta', 'pendientes', 'inversion', 'auditoria', 'auditoria_completa', 'cuadre', 'perdida', 'descuadre', 'perdidas_conteos', 'conteo_estado']);
 
 /** Responde una función del diccionario. texto: la pregunta original (para el mes de la cuenta). */
 async function ejecutar({ id, arg }, { esAdmin = false, texto = '' } = {}) {
@@ -154,6 +161,13 @@ async function ejecutar({ id, arg }, { esAdmin = false, texto = '' } = {}) {
   try {
     switch (id) {
       case 'diccionario': return textoDiccionario();
+      case 'tickets': {
+        const tk = require('./tickets'), monitor = require('./monitor-pos');
+        const fecha = /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : tk.diaDePregunta(texto, hoy());
+        const { browser, page } = await monitor.crearSesionPOS();
+        try { return tk.textoTickets(await monitor.extraerTickets(page, fecha, fecha), fecha); }
+        finally { await browser.close().catch(() => {}); }
+      }
       case 'como_voy': return await require('./asistente').respuestaBriefing();
       case 'cuenta': {
         const mes = /^\d{4}-\d{2}$/.test(arg) ? arg : require('./cuenta-mes').mesDePregunta(texto, hoy());
@@ -188,9 +202,10 @@ const COMANDOS = [
   { command: 'perdida', id: 'perdida', frase: 'pérdida por producto', description: '📉 Pérdida producto por producto' },
   { command: 'descuadre', id: 'descuadre', frase: 'descuadre por producto', description: '🔍 Todo lo que no cruza, producto por producto' },
   { command: 'perdidas', id: 'perdidas_conteos', frase: 'pérdidas', description: '🔎 Faltantes y sobrantes de los conteos' },
+  { command: 'tickets', id: 'tickets', frase: 'tickets de hoy', description: '🧾 Ventas de hoy ticket por ticket' },
   { command: 'diccionario', id: 'diccionario', frase: 'diccionario', description: '📖 Todo lo que le puedes preguntar a Chu' },
 ];
-const MENU = { '50': 'como_voy', '51': 'cuenta', '52': 'pendientes', '53': 'inversion', '54': 'auditoria', '55': 'auditoria_completa', '56': 'cuadre', '57': 'perdida', '58': 'descuadre', '59': 'perdidas_conteos', '60': 'diccionario' };
+const MENU = { '50': 'como_voy', '51': 'cuenta', '52': 'pendientes', '53': 'inversion', '54': 'auditoria', '55': 'auditoria_completa', '56': 'cuadre', '57': 'perdida', '58': 'descuadre', '59': 'perdidas_conteos', '60': 'diccionario', '61': 'tickets' };
 const tagDeMenu = n => (ENTRADAS.find(e => e.id === MENU[n]) || {}).tag || null;
 function textoMenu() {
   const n = id => Object.keys(MENU).find(k => MENU[k] === id);
@@ -198,7 +213,7 @@ function textoMenu() {
     `${n('como_voy')}·¿Cómo voy?  ${n('cuenta')}·Cuenta del mes  ${n('pendientes')}·Pendientes  ${n('inversion')}·Mi inversión\n` +
     `${n('auditoria')}·🕵️ Auditoría  ${n('auditoria_completa')}·Auditoría completa\n` +
     `${n('cuadre')}·⚖️ Cuadre  ${n('perdida')}·📉 Pérdida por producto  ${n('descuadre')}·Descuadre por producto\n` +
-    `${n('perdidas_conteos')}·Pérdidas en conteos  ${n('diccionario')}·📖 Diccionario\n\n`;
+    `${n('perdidas_conteos')}·Pérdidas en conteos  ${n('tickets')}·🧾 Tickets de hoy  ${n('diccionario')}·📖 Diccionario\n\n`;
 }
 
 module.exports = { COMANDOS, MENU, tagDeMenu, textoMenu, ENTRADAS, BASICAS, rutaDirecta, leerTag, accionesParaIA, textoDiccionario, ejecutar, esDiccionario };

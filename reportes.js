@@ -490,9 +490,15 @@ async function detectarNuevaVenta() {
       : 0;
 
     const { browser, page } = await monitor.crearSesionPOS({ background: true });
-    const cajeros  = await monitor.extraerVentasCajero(page, hoy, hoy);
-    const productos = await monitor.extraerVentasProducto(page, hoy, hoy);
-    await browser.close();
+    let cajeros = [], productos = [], tickets = null;
+    try {
+      cajeros  = await monitor.extraerVentasCajero(page, hoy, hoy);
+      // Tickets uno por uno (número, hora, quién y cada producto); si VectorPOS no los da, se sigue con el total
+      try { tickets = await monitor.extraerTickets(page, hoy, hoy); } catch (e) { console.log('🧾 Tickets no disponibles:', e.message); }
+      productos = await monitor.extraerVentasProducto(page, hoy, hoy);
+    } finally { await browser.close().catch(() => {}); }
+
+    if (tickets?.length) return await avisarTickets({ tickets, cajeros, productos, hoy, ultimoTotalConocido });
 
     const esSrv = (n) => { const s=(n||'').trim().toLowerCase(); return /^preparac|^prep\b/.test(s) || /^recarga(\s+\d|\s*$)/.test(s); };
     const esConsumible = (n) => /^alcohol\b/i.test((n||'').trim()); // alcohol = consumible, no producto
@@ -576,6 +582,45 @@ async function detectarNuevaVenta() {
     await notificar('🛍️ Nueva Venta', msg);
   } catch(e) {
     console.error('Error detector nueva venta:', e.message);
+  }
+}
+
+// Un mensaje por ticket nuevo: número, hora, quién vendió y cada producto con su medida.
+// Al final del último, cómo va el día. Lo avisado se marca ANTES de enviar (sin repetidos).
+async function avisarTickets({ tickets, cajeros, productos, hoy, ultimoTotalConocido }) {
+  const tk = require('./tickets');
+  const fp = (v) => Math.round(v || 0).toLocaleString('es-CO');
+  const totalActual = tickets.filter(t => !t.anulada).reduce((s, t) => s + t.total, 0);
+  let ultimo = null;
+  try { const g = JSON.parse((await db.leerConfig('ultimo_ticket_avisado')) || 'null'); if (g?.fecha === hoy) ultimo = g.numero; } catch (_) {}
+  const nuevos = tk.ticketsNuevos(tickets, { ultimo, totalAvisado: ultimoTotalConocido });
+  console.log(`🧾 Tickets hoy: ${tickets.length} · nuevos: ${nuevos.map(t => t.numero).join(', ') || 'ninguno'} · total $${totalActual}`);
+
+  await db.guardarConfig('ultimo_ticket_avisado', JSON.stringify({ fecha: hoy, numero: Math.max(ultimo || 0, ...tickets.map(t => t.numero)) }));
+  await db.guardarConfig('foto_productos_ventas', JSON.stringify({ fecha: hoy, foto: require('./venta-nueva').fotoProductos(productos) }));
+  await db.actualizarConfig({ ultimo_total_ventas: String(totalActual), ultima_fecha_ventas: hoy });
+  if (!nuevos.length) return;
+
+  const meta = parseInt(process.env.META_MENSUAL) || 10000000;
+  const diasEnMes = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+  const metaDiaria = Math.round(meta / diasEnMes);
+  const pct = Math.min(100, Math.round((totalActual / metaDiaria) * 100));
+  const barra = Math.min(Math.round(pct / 10), 10);
+  const sum = (k) => cajeros.reduce((s, c) => s + (c[k] || 0), 0);
+  const pagos = [sum('efectivo') > 0 && `💵 Efectivo $${fp(sum('efectivo'))}`, sum('bancolombia') > 0 && `🏦 Transferencia $${fp(sum('bancolombia'))}`, sum('nequi') > 0 && `📱 Nequi $${fp(sum('nequi'))}`].filter(Boolean);
+  const pagados = tickets.filter(t => !t.anulada).length;
+  let pie = `\n📊 *Hoy llevas $${fp(totalActual)}* en ${pagados} ticket${pagados === 1 ? '' : 's'}\n`;
+  if (pagos.length) pie += pagos.join(' · ') + '\n';
+  pie += `${'🟩'.repeat(barra)}${'⬜'.repeat(10 - barra)} ${pct}% de la meta del día ($${fp(metaDiaria)})\n`;
+  pie += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
+
+  const MAX = 6; // si se juntaron muchos (por ejemplo, tras un reinicio), solo los últimos
+  const lista = nuevos.slice(-MAX);
+  for (let i = 0; i < lista.length; i++) {
+    let msg = tk.textoTicket(lista[i]);
+    if (i === 0 && nuevos.length > MAX) msg = `_(y ${nuevos.length - MAX} tickets antes de este; pídeme «tickets de hoy» para verlos todos)_\n\n` + msg;
+    if (i === lista.length - 1) msg += pie;
+    await notificar(lista[i].anulada ? '❌ Ticket anulado' : '🧾 Nueva venta', msg);
   }
 }
 

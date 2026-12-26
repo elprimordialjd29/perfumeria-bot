@@ -2462,6 +2462,29 @@ async function reporteBalanceCritico({ soloSiHayCriticos = false } = {}) {
  * Tabla: Estado(0) Factura(1) Mesa(2) Venta(3) Propina(4) Domicilio(5)
  *        Total(6) EstadoDIAN(7) hora(8) plataforma(9) ... Cajero(11)
  */
+/**
+ * Tickets del rango, uno por uno (solo lectura): «Lista de facturas» + «Productos x Factura».
+ * Devuelve [{ numero, hora, vendedor, total, anulada, items:[{nombre,cantidad,valor,categoria}], cuadra }].
+ */
+async function extraerTickets(page, desde, hasta) {
+  const tk = require('./tickets');
+  const ID = process.env.VECTORPOS_ID || 'A21431100100001';
+  const leer = async (ruta) => {
+    await page.goto(`${BASE}/index.php?r=${ruta}&idSyA=${ID}&fechaInicial=${desde}&fechaFinal=${hasta}`, { waitUntil: 'networkidle2', timeout: 45000 });
+    await page.waitForFunction(() => document.querySelectorAll('table tr').length > 1, { timeout: 12000 }).catch(() => {});
+    // Si la tabla viene por páginas, se pide todo en una sola (no cambia nada en VectorPOS)
+    await page.evaluate(() => { try { const $ = window.jQuery; if ($ && $.fn.dataTable) $('table').each(function () { if ($.fn.dataTable.isDataTable(this)) $(this).DataTable().page.len(-1).draw(); }); } catch (_) {} }).catch(() => {});
+    await new Promise(r => setTimeout(r, 800));
+    return page.evaluate(() => {
+      const t = [...document.querySelectorAll('table')].sort((a, b) => b.rows.length - a.rows.length)[0];
+      return t ? [...t.rows].map(r => [...r.cells].map(c => c.innerText.trim().replace(/\s+/g, ' '))) : [];
+    });
+  };
+  const facturas = tk.leerFacturas(await leer('ventas/relacionFacturas'));
+  const lineas = tk.leerLineas(await leer('ventas/productoFactura'));
+  return tk.armarTickets(facturas, lineas);
+}
+
 let _sinListaFacturasPOS = false;
 async function extraerFacturasConSesion(page, fecha, incluirDetalle = false) {
   if (_sinListaFacturasPOS) return [];
@@ -2646,6 +2669,7 @@ module.exports = {
   parsearCostoJSON,
   obtenerCategoriaProductos,
   mapaCategoriasEnMemoria,
+  extraerTickets,
   extraerHistoricoFacturas,
   extraerFacturasConSesion,
   calcularVelocidadInventario,

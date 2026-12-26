@@ -42,6 +42,7 @@ const INFORMES = {
   '50': '¿Cómo voy?', '51': 'Cuenta del mes', '52': 'Pendientes por anotar', '53': 'Mi inversión',
   '54': 'Auditoría', '55': 'Auditoría completa', '56': 'Cuadre de inventario', '57': 'Pérdida por producto',
   '58': 'Descuadre por producto', '59': 'Pérdidas en los conteos', '60': 'Diccionario de Chu',
+  '61': 'Tickets de hoy (uno por uno)',
 };
 const GRAFICAS = ['tablero', 'ventas', 'comparativo', 'cajeros', 'pagos', 'horas', 'semana'];
 
@@ -158,7 +159,7 @@ const _informes = new Map(); // op → { ts, datos } (10 min)
 const INFORME_MS = 10 * 60 * 1000;
 // Ventas de hoy, quién trabajó hoy y medios de pago de hoy: la caja sigue vendiendo,
 // así que se guardan solo 1 minuto para que no muestren una cifra vieja junto a la tarjeta «Hoy»
-const INFORMES_DE_HOY = new Set(['1', '7', '10']);
+const INFORMES_DE_HOY = new Set(['1', '7', '10', '61']);
 const vigenciaInforme = (op) => (INFORMES_DE_HOY.has(String(op)) ? 60 * 1000 : INFORME_MS);
 
 function sacarInforme(agente, op) {

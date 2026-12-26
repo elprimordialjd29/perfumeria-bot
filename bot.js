@@ -675,6 +675,12 @@ async function postIniciar() {
         const exp = require('./explorar-pos');
         // Revisión de ventas de un día: solo lee informes (va primero para no caer en /venta/ de abajo)
         const dia = process.env.EXPLORAR.match(/^revisar-ventas-(\d{4}-\d{2}-\d{2})/);
+        const lt = process.env.EXPLORAR.match(/^lista-tickets-(\d{4}-\d{2}-\d{2})/);
+        if (lt) {
+          const r = await require('./diccionario').ejecutar({ id: 'tickets', arg: lt[1] }, { esAdmin: true });
+          for (const p of (r?.partes || [String(r)])) console.log('🧾 ' + p.replace(/\n/g, '\n🧾 '));
+          return;
+        }
         const tk = process.env.EXPLORAR.match(/^tickets-(\d{4}-\d{2}-\d{2})/);
         if (tk) { await exp.correrTickets(tk[1]); return; }
         if (dia) {
