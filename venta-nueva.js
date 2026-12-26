@@ -40,4 +40,15 @@ function productosDeEstaVenta(antes, ahora) {
   return nuevos.sort((x, y) => y.valor - x.valor);
 }
 
-module.exports = { unidadDe, cantidadTexto, fotoProductos, productosDeEstaVenta, PRECIO_MAX_GRAMO };
+/** Revisión de un día: una línea por producto (categoría real, medida y valor) y el total. */
+function resumenDia(productos, mapa = {}, inferir = () => '') {
+  const fp = (v) => Math.round(v || 0).toLocaleString('es-CO');
+  const lineas = (productos || []).map((p) => {
+    const cat = String(mapa[limpiarNombre(p.nombre).toLowerCase()] || inferir(p.nombre) || 'SIN CATEGORÍA').toUpperCase();
+    return `${p.nombre} · ${cat} · ${cantidadTexto(p.cantidad, unidadDe(p, mapa, inferir))} · $${fp(p.valor)}`;
+  });
+  const total = (productos || []).reduce((s, p) => s + (p.valor || 0), 0);
+  return [...lineas, `Total productos: $${fp(total)}`].join('\n');
+}
+
+module.exports = { unidadDe, cantidadTexto, fotoProductos, productosDeEstaVenta, resumenDia, PRECIO_MAX_GRAMO };

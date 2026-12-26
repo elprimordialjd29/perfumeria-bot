@@ -42,3 +42,15 @@ test('si un producto ya vendido se vuelve a vender, cuenta solo lo nuevo', () =>
 test('sin foto anterior no se sabe qué es nuevo: devuelve null', () => {
   assert.strictEqual(productosDeEstaVenta(null, [{ nombre: 'X', cantidad: 1, valor: 1000 }]), null);
 });
+
+test('resumen del día: cada producto con su categoría, medida y valor, y el total', () => {
+  const { resumenDia } = require('../venta-nueva');
+  const r = resumenDia([
+    { nombre: 'ASAD LATTAFA', cantidad: 1, valor: 195000 },
+    { nombre: '212 VIP BLACK', cantidad: 50, valor: 17500 },
+    { nombre: 'PREPARACION', cantidad: 2, valor: 10000 },
+  ], { 'asad lattafa': 'ORIGINALES', '212 vip black': 'ESENCIAS M' });
+  assert.match(r, /ASAD LATTAFA · ORIGINALES · 1 unidad · \$195\.000/);
+  assert.match(r, /212 VIP BLACK · ESENCIAS M · 50 gr · \$17\.500/);
+  assert.match(r, /Total productos: \$222\.500/);
+});

@@ -673,6 +673,20 @@ async function postIniciar() {
         if (hecha === process.env.EXPLORAR) return;
         await db.guardarConfig('exploracion_hecha', process.env.EXPLORAR);
         const exp = require('./explorar-pos');
+        // Revisión de ventas de un día: solo lee informes (va primero para no caer en /venta/ de abajo)
+        const dia = process.env.EXPLORAR.match(/^revisar-ventas-(\d{4}-\d{2}-\d{2})/);
+        if (dia) {
+          const { browser: b, page: pg } = await monitor.crearSesionPOS({ background: true });
+          let prods = [], gen = null;
+          try {
+            prods = await monitor.extraerVentasProducto(pg, dia[1], dia[1]);
+            gen = await monitor.extraerVentasGenerales(pg, dia[1], dia[1]).catch(e => ({ error: e.message }));
+          } finally { await b.close().catch(() => {}); }
+          const mapa = await monitor.obtenerCategoriaProductos().catch(() => ({}));
+          console.log(`🧾 Revisión ventas ${dia[1]}:\n` + require('./venta-nueva').resumenDia(prods, mapa, monitor.inferirCategoria));
+          console.log(`🧾 Ventas generales ${dia[1]}: ${JSON.stringify(gen).slice(0, 800)}`);
+          return;
+        }
         if (/revisar-perdidas/i.test(process.env.EXPLORAR)) {
           const r = await require('./perdidas').revisar({ notificar: t => bot.sendMessage(ADMIN_ID, t, { parse_mode: 'Markdown' }).catch(() => bot.sendMessage(ADMIN_ID, t.replace(/[*_]/g, ''))) });
           console.log('🔎 Pérdidas: primera revisión', JSON.stringify({ primeraVez: r.cambios?.primeraVez, resumen: r.resumen, aviso: !!r.mensaje }));
