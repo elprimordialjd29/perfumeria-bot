@@ -634,7 +634,6 @@ async function procesarMensaje(texto, esAdmin = true) {
 
   // ── Detección directa: preguntas sobre el bot mismo / capacidades ──
   if (/qu[eé]\s+(puedes?|sab[eé]s?|hac[eé]s?)|c[oó]mo\s+(te\s+)?(uso|utilizo|configuro|coloco|pongo|funciona)|qu[eé]\s+comandos?|ayuda|help|capacidades?|qu[eé]\s+tienes?/.test(tLow)) {
-    agente.activarEsperaEleccion && agente.activarEsperaEleccion();
     esperandoEleccion = true;
     return mensajeBienvenida();
   }
@@ -1215,7 +1214,15 @@ async function reporteGeneral() {
 // HELPER: BLOQUE DE META
 // ──────────────────────────────────────────────
 
-function bloquesMeta(total, desde, hasta) {
+// La meta de hoy del panel, solo cuando el informe es de hoy (para otros días, la meta del mes ÷ días)
+async function metaSiEsHoy(desde, hasta) {
+  const hoy = monitor.fechaHoy();
+  if (desde !== hoy || hasta !== hoy) return null;
+  const [a, m] = hoy.split('-').map(Number);
+  return require('./metricas').metaDelDia(estadisticas, { meta: parseInt(process.env.META_MENSUAL) || 10000000, diasEnMes: new Date(a, m, 0).getDate() });
+}
+
+function bloquesMeta(total, desde, hasta, metaHoy = null) {
   const meta = parseInt(process.env.META_MENSUAL) || 10000000;
 
   // Calcular días del período
@@ -1227,7 +1234,8 @@ function bloquesMeta(total, desde, hasta) {
   const diasEnMes = new Date(dDesde.getFullYear(), dDesde.getMonth() + 1, 0).getDate();
 
   // Meta proporcional al período
-  const metaDiaria  = Math.round(meta / diasEnMes);
+  // Hoy solo: la meta del panel (lo que faltaba al cierre de ayer ÷ días que quedan)
+  const metaDiaria  = metaHoy && numDias === 1 ? metaHoy : Math.round(meta / diasEnMes);
   const metaPeriodo = Math.round(metaDiaria * numDias);
 
   const pct      = ((total / metaPeriodo) * 100).toFixed(1);
@@ -1433,7 +1441,7 @@ async function reporteRango(desde, hasta, titulo) {
       }
     }
 
-    msg += bloquesMeta(total, desde, hasta);
+    msg += bloquesMeta(total, desde, hasta, await metaSiEsHoy(desde, hasta));
     msg += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
     return msg;
   } catch (e) {
@@ -1483,7 +1491,7 @@ async function reporteCajeroIndividual(nombre, desde, hasta, titulo) {
     if (encontrado.bancolombia > 0) msg += `\n🏦 Bancolombia: $${encontrado.bancolombia.toLocaleString('es-CO')}`;
     if (encontrado.nequi > 0)       msg += `\n📱 Nequi: $${encontrado.nequi.toLocaleString('es-CO')}`;
     msg += `\n`;
-    msg += bloquesMeta(encontrado.total, desde, hasta);
+    msg += bloquesMeta(encontrado.total, desde, hasta, await metaSiEsHoy(desde, hasta));
     msg += `─────────────────\n🤖 _Asistente de Chu Vanegas_`;
     return msg;
   } catch (e) {
@@ -1559,7 +1567,7 @@ async function reporteRankingPOS(desde, hasta, titulo) {
     });
 
     msg += `💵 *Total: $${totalGeneral.toLocaleString('es-CO')}*\n`;
-    msg += bloquesMeta(totalGeneral, desde, hasta);
+    msg += bloquesMeta(totalGeneral, desde, hasta, await metaSiEsHoy(desde, hasta));
     msg += `─────────────────\n🤖 _Asistente de Chu Vanegas_`;
     return msg;
   } catch (e) {
@@ -2421,6 +2429,10 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
       : await monitor.extraerVentasCajero(pg2, hoy, hoy);
     const productosRaw = await monitor.extraerVentasProducto(pg2, desde, hasta);
     const ventasHora   = await monitor.extraerVentasPorHora(pg2, desde, hasta);
+    // Un solo día: sus tickets uno por uno (hora, valor y cada producto) desde «Relación de facturas»
+    const ticketsDia = esDiaUnico
+      ? await monitor.extraerTickets(pg2, desde, desde).catch(e => { console.error('⚠️ Tickets caja:', e.message); return null; })
+      : null;
 
     // HOY → Lista facturas sidebar POS (misma sesión)
     // AYER/PASADO → cerrar POS primero, luego app.vectorpos.com.co
@@ -2581,9 +2593,16 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
         msg += `🏷️ Descuentos del período: $${fp(totalDescFacturas)}\n`;
       }
 
-      // Usar facturas con detalle si están disponibles
+      // Un día: cada ticket con sus productos (el top 10 por cantidad escondía, por ejemplo, un original de $195.000)
       const facturasConItems = facturas.filter(f => f.items?.length > 0);
-      if (facturasConItems.length > 0) {
+      if (ticketsDia?.length && !filtro) {
+        const pagados = ticketsDia.filter(t => !t.anulada).length;
+        msg += `\n🧾 *Ventas del día (${pagados} ticket${pagados === 1 ? '' : 's'}):*\n`;
+        for (const b of require('./tickets').bloquesTicketsCaja(ticketsDia)) {
+          if ((msg + b).length > 3700) { partes.push(msg); msg = `🏧 _(continuación)_\n`; }
+          msg += `\n${b}\n`;
+        }
+      } else if (facturasConItems.length > 0) {
         const prods = procesarFacturasParaProductos(facturasConItems).slice(0, 10);
         if (prods.length > 0) {
           msg += `\n📦 *Productos vendidos:*\n`;

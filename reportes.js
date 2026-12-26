@@ -151,7 +151,7 @@ async function enviarReporteMatutino() {
     const labelAyer = ayer.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     const diasEnMes = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 0)).getUTCDate();
     const diasRestantes = Math.max(1, diasEnMes - hoy.getUTCDate() + 1); // incluye hoy
-    const metaDiaria = Math.round(meta / diasEnMes);
+    const metaDiaria = await metaDelDiaHoy(meta, diasEnMes);
     const medallas = ['🥇', '🥈', '🥉'];
 
     // ── 1. Ventas de ayer (cajeros + productos) ──
@@ -362,7 +362,7 @@ async function detectarNuevoCierre() {
 
     const meta       = parseInt(process.env.META_MENSUAL) || 10000000;
     const diasEnMes  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-    const metaDiaria = Math.round(meta / diasEnMes);
+    const metaDiaria = await metaDelDiaHoy(meta, diasEnMes);
     const faltaDia   = Math.max(0, metaDiaria - totalDia);
     const pct        = Math.min(100, Math.round((totalDia / metaDiaria) * 100));
     const barra      = Math.min(Math.round(pct / 10), 10);
@@ -443,7 +443,7 @@ async function detectarApertura() {
     const ticketsTotal = activos.reduce((s, c) => s + c.tickets, 0);
     const meta         = parseInt(process.env.META_MENSUAL) || 10000000;
     const diasEnMes    = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-    const metaDiaria   = Math.round(meta / diasEnMes);
+    const metaDiaria   = await metaDelDiaHoy(meta, diasEnMes);
 
     let msg = `🔓 *APERTURA DE CAJA — ${hoy}*\n\n`;
     activos.forEach(c => {
@@ -476,6 +476,9 @@ async function detectarApertura() {
 // DETECTOR DE NUEVA VENTA
 // Cada 5 min revisa si hay nuevas ventas y notifica
 // ──────────────────────────────────────────────
+
+// Meta del día: la misma del panel y de «caja de hoy» (lo que faltaba al cierre de ayer ÷ días que quedan)
+const metaDelDiaHoy = (meta, diasEnMes) => require('./metricas').metaDelDia(require('./estadisticas'), { meta, diasEnMes });
 
 async function detectarNuevaVenta() {
   try {
@@ -556,7 +559,7 @@ async function detectarNuevaVenta() {
 
     const meta       = parseInt(process.env.META_MENSUAL) || 10000000;
     const diasEnMes  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-    const metaDiaria = Math.round(meta / diasEnMes);
+    const metaDiaria = await metaDelDiaHoy(meta, diasEnMes);
     const pct        = Math.min(100, Math.round((totalActual / metaDiaria) * 100));
     const barra      = Math.min(Math.round(pct / 10), 10);
     const progreso   = '🟩'.repeat(barra) + '⬜'.repeat(10 - barra);
@@ -603,7 +606,7 @@ async function avisarTickets({ tickets, cajeros, productos, hoy, ultimoTotalCono
 
   const meta = parseInt(process.env.META_MENSUAL) || 10000000;
   const diasEnMes = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-  const metaDiaria = Math.round(meta / diasEnMes);
+  const metaDiaria = await metaDelDiaHoy(meta, diasEnMes);
   const sum = (k) => cajeros.reduce((s, c) => s + (c[k] || 0), 0);
   const pagos = [sum('efectivo') > 0 && `💵 Efectivo $${fp(sum('efectivo'))}`, sum('bancolombia') > 0 && `🏦 Transferencia $${fp(sum('bancolombia'))}`, sum('nequi') > 0 && `📱 Nequi $${fp(sum('nequi'))}`].filter(Boolean).join(' · ');
 
@@ -630,7 +633,7 @@ async function enviarReporteMediodia() {
     const fp  = (v) => Math.round(v).toLocaleString('es-CO');
     const meta       = parseInt(process.env.META_MENSUAL) || 10000000;
     const diasEnMes  = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-    const metaDiaria = Math.round(meta / diasEnMes);
+    const metaDiaria = await metaDelDiaHoy(meta, diasEnMes);
 
     const { browser, page } = await monitor.crearSesionPOS({ background: true });
     const cajeros   = await monitor.extraerVentasCajero(page, hoy, hoy);

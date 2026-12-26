@@ -107,3 +107,21 @@ test('aviso venta por venta: formato de siempre, productos de ese ticket y todas
   assert.match(t, /👉 5:00 p\. m\. · \$200\.000 — ASAD LATTAFA, TAPA PLANA 100ML/);
   assert.doesNotMatch(t, /2310|ANULAD/, 'lo que viene después no sale en el aviso de esta venta');
 });
+
+test('caja del día: cada ticket con su hora, valor y productos (perfumes primero); anulados marcados', () => {
+  const { bloquesTicketsCaja } = require('../tickets');
+  const dia = armarTickets(leerFacturas(FACTURAS), leerLineas(LINEAS)); // 2304, 2309, 2310 anulado
+  const b = bloquesTicketsCaja(dia);
+  assert.strictEqual(b.length, 3);
+  assert.match(b[0], /^🧾 \*2304\* · 11:53 a\. m\. · \$55\.000/);
+  assert.match(b[1], /🧾 \*2309\* · 5:00 p\. m\. · \$200\.000\n {3}• ASAD LATTAFA: 1 unidad — \$195\.000\n {3}• TAPA PLANA 100ML: 1 unidad — \$5\.000/);
+  assert.match(b[2], /❌ \*2310\*.*ANULADO/);
+});
+
+test('una sola meta del día en todos los mensajes: lo que falta del mes ÷ días que quedan', async () => {
+  const { metaDelDia } = require('../metricas');
+  const est = (metaHoy) => ({ obtenerDatosRapido: async () => ({ datos: {} }), calcularMetricas: () => ({ metaHoy, diasQuedan: 6 }) });
+  assert.strictEqual(await metaDelDia(est(892667), { meta: 10000000, diasEnMes: 31 }), 892667);
+  const falla = { obtenerDatosRapido: async () => { throw new Error('sin datos'); } };
+  assert.strictEqual(await metaDelDia(falla, { meta: 10000000, diasEnMes: 31 }), 322581);
+});

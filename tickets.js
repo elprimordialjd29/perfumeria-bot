@@ -139,4 +139,18 @@ function textoAvisoTicket(t, dia, { fecha, metaDiaria = 0, pagos = '' } = {}) {
   return msg;
 }
 
-module.exports = { textoAvisoTicket, leerFacturas, leerLineas, armarTickets, textoTicket, textoTickets, ticketsNuevos, horaBonita, esPreguntaTickets, diaDePregunta };
+/** La caja del día ticket por ticket: un bloque por ticket (el que llama los reparte en mensajes). */
+function bloquesTicketsCaja(tickets) {
+  const vn = require('./venta-nueva');
+  return (tickets || []).map((t) => {
+    if (t.anulada) return `❌ *${t.numero}* · ${horaBonita(t.hora)} · ANULADO $${fp(t.total)} _(no cuenta)_`;
+    const mapa = Object.fromEntries(t.items.map((i) => [i.nombre.toLowerCase(), i.categoria]));
+    const items = [...t.items].sort((a, b) => rango(a.categoria) - rango(b.categoria) || b.valor - a.valor);
+    let b = `🧾 *${t.numero}* · ${horaBonita(t.hora)} · $${fp(t.total)}`;
+    for (const i of items) b += `\n   • ${i.nombre}: ${vn.cantidadTexto(i.cantidad, vn.unidadDe(i, mapa))} — $${fp(i.valor)}`;
+    if (!t.cuadra) b += `\n   ⚠️ _Los productos suman $${fp(t.suma)}_`;
+    return b;
+  });
+}
+
+module.exports = { bloquesTicketsCaja, textoAvisoTicket, leerFacturas, leerLineas, armarTickets, textoTicket, textoTickets, ticketsNuevos, horaBonita, esPreguntaTickets, diaDePregunta };

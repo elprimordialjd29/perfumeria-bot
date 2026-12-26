@@ -18,3 +18,11 @@ test('menú y luego 1: llega a las ventas de hoy, no al menú otra vez', async (
   const r2 = await agente.procesarMensaje('menu', true).then(() => agente.procesarMensaje('2', true));
   assert.doesNotMatch(typeof r2 === 'string' ? r2 : JSON.stringify(r2), /Pregúntame lo que necesites/);
 });
+
+test('«qué puedes hacer» o «cómo te uso» muestran el menú (antes fallaba con «Tuve un problema»)', async () => {
+  const agente = require('../agente');
+  for (const f of ['qué puedes hacer', 'cómo te uso', 'qué comandos tienes']) {
+    const r = await agente.procesarMensaje(f, true);
+    assert.match(String(r), /SALMA PERFUM/, f);
+  }
+});

@@ -132,4 +132,10 @@ function ponerHoyEnVivo(datos, total, fecha) {
   return true;
 }
 
-module.exports = { ponerHoyEnVivo, calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };
+/** La meta del día en número: la del panel; si no se puede calcular, la meta del mes ÷ días del mes. */
+async function metaDelDia(estadisticas, { meta, diasEnMes }) {
+  const fija = Math.round(meta / diasEnMes);
+  return (await metaDeHoy(estadisticas, { necesario: fija })).necesario || fija;
+}
+
+module.exports = { metaDelDia, ponerHoyEnVivo, calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };
