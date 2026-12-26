@@ -106,4 +106,37 @@ function textoTickets(tickets, fecha) {
   return { tipo: 'mensajes', partes };
 }
 
-module.exports = { leerFacturas, leerLineas, armarTickets, textoTicket, textoTickets, ticketsNuevos, horaBonita, esPreguntaTickets, diaDePregunta };
+// Perfumes primero (originales, réplicas, esencias), después envases y lo demás; dentro, por valor
+const rango = (c) => (/^ORIGINAL/.test(c) ? 0 : /^R[EÉ]PLICA/.test(c) ? 1 : /^ESENCIA/.test(c) ? 2 : 3);
+function nombresCortos(items, max = 2) {
+  const orden = [...items].sort((a, b) => rango(a.categoria) - rango(b.categoria) || b.valor - a.valor).map((i) => i.nombre);
+  return orden.slice(0, max).join(', ') + (orden.length > max ? ` y ${orden.length - max} más` : '');
+}
+
+/**
+ * Aviso de una venta (formato de siempre): ticket, +valor, antes, total del día, meta,
+ * productos de ESTA venta y todas las ventas del día hasta ella.
+ */
+function textoAvisoTicket(t, dia, { fecha, metaDiaria = 0, pagos = '' } = {}) {
+  if (t.anulada) return textoTicket(t);
+  const hasta = (dia || []).filter((x) => !x.anulada && x.numero <= t.numero);
+  const total = hasta.reduce((s, x) => s + x.total, 0);
+  const antes = total - t.total;
+  const pct = metaDiaria > 0 ? Math.min(100, Math.round((total / metaDiaria) * 100)) : 0;
+  const barra = Math.min(Math.round(pct / 10), 10);
+  const mapa = Object.fromEntries(t.items.map((i) => [i.nombre.toLowerCase(), i.categoria]));
+
+  let msg = `🛍️ *NUEVA VENTA — ${fecha}*\n🧾 Ticket ${t.numero} · ${horaBonita(t.hora)} · ${nombrePropio(t.vendedor)}\n\n`;
+  msg += `💰 *+$${fp(t.total)}*\n`;
+  if (antes > 0) msg += `📊 Antes: *$${fp(antes)}*\n`;
+  msg += `📊 Total del día: *$${fp(total)}*\n`;
+  if (pagos) msg += `${pagos}\n`;
+  if (metaDiaria > 0) msg += `\n${'🟩'.repeat(barra)}${'⬜'.repeat(10 - barra)} ${pct}% meta\n`;
+  if (t.items.length) msg += `\n📦 *Productos de esta venta:*\n${ventaOrganizada(t.items, mapa)}\n`;
+  if (!t.cuadra) msg += `\n⚠️ Los productos suman $${fp(t.suma)} y el ticket dice $${fp(t.total)}: revísalo en VectorPOS.\n`;
+  msg += `\n🗓️ *Ventas del día (${hasta.length}):*\n`;
+  msg += hasta.map((x) => `${x.numero === t.numero ? '👉' : '•'} ${horaBonita(x.hora)} · $${fp(x.total)}${x.items.length ? ` — ${nombresCortos(x.items)}` : ''}`).join('\n') + '\n';
+  return msg;
+}
+
+module.exports = { textoAvisoTicket, leerFacturas, leerLineas, armarTickets, textoTicket, textoTickets, ticketsNuevos, horaBonita, esPreguntaTickets, diaDePregunta };

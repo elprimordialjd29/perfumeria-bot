@@ -604,23 +604,18 @@ async function avisarTickets({ tickets, cajeros, productos, hoy, ultimoTotalCono
   const meta = parseInt(process.env.META_MENSUAL) || 10000000;
   const diasEnMes = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
   const metaDiaria = Math.round(meta / diasEnMes);
-  const pct = Math.min(100, Math.round((totalActual / metaDiaria) * 100));
-  const barra = Math.min(Math.round(pct / 10), 10);
   const sum = (k) => cajeros.reduce((s, c) => s + (c[k] || 0), 0);
-  const pagos = [sum('efectivo') > 0 && `💵 Efectivo $${fp(sum('efectivo'))}`, sum('bancolombia') > 0 && `🏦 Transferencia $${fp(sum('bancolombia'))}`, sum('nequi') > 0 && `📱 Nequi $${fp(sum('nequi'))}`].filter(Boolean);
-  const pagados = tickets.filter(t => !t.anulada).length;
-  let pie = `\n📊 *Hoy llevas $${fp(totalActual)}* en ${pagados} ticket${pagados === 1 ? '' : 's'}\n`;
-  if (pagos.length) pie += pagos.join(' · ') + '\n';
-  pie += `${'🟩'.repeat(barra)}${'⬜'.repeat(10 - barra)} ${pct}% de la meta del día ($${fp(metaDiaria)})\n`;
-  pie += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
+  const pagos = [sum('efectivo') > 0 && `💵 Efectivo $${fp(sum('efectivo'))}`, sum('bancolombia') > 0 && `🏦 Transferencia $${fp(sum('bancolombia'))}`, sum('nequi') > 0 && `📱 Nequi $${fp(sum('nequi'))}`].filter(Boolean).join(' · ');
 
   const MAX = 6; // si se juntaron muchos (por ejemplo, tras un reinicio), solo los últimos
   const lista = nuevos.slice(-MAX);
   for (let i = 0; i < lista.length; i++) {
-    let msg = tk.textoTicket(lista[i]);
-    if (i === 0 && nuevos.length > MAX) msg = `_(y ${nuevos.length - MAX} tickets antes de este; pídeme «tickets de hoy» para verlos todos)_\n\n` + msg;
-    if (i === lista.length - 1) msg += pie;
-    await notificar(lista[i].anulada ? '❌ Ticket anulado' : '🧾 Nueva venta', msg);
+    const t = lista[i], ultimoDeLista = i === lista.length - 1;
+    // Los medios de pago son del día completo: van en el último aviso, que es donde ya cuadran
+    let msg = tk.textoAvisoTicket(t, tickets, { fecha: hoy, metaDiaria, pagos: ultimoDeLista ? pagos : '' });
+    if (i === 0 && nuevos.length > MAX) msg = `_(y ${nuevos.length - MAX} ventas antes de esta; pídeme «tickets de hoy» para verlas todas)_\n\n` + msg;
+    msg += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
+    await notificar(t.anulada ? '❌ Ticket anulado' : '🛍️ Nueva venta', msg);
   }
 }
 

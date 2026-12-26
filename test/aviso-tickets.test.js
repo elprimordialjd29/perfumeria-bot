@@ -47,13 +47,19 @@ test('un mensaje por cada ticket nuevo, con sus productos; el día al final del 
   await reportes.detectarNuevaVenta();
 
   assert.strictEqual(enviados.length, 2, 'tickets 2309 y 2310');
-  assert.match(enviados[0], /Ticket 2309\* · 5:00 p\. m\. · Moises De Alba/);
+  assert.match(enviados[0], /NUEVA VENTA — 2026-12-26/);
+  assert.match(enviados[0], /Ticket 2309 · 5:00 p\. m\. · Moises De Alba/);
+  assert.match(enviados[0], /\+\$200\.000/);
+  assert.match(enviados[0], /Antes: \*\$30\.000\*/);
+  assert.match(enviados[0], /Total del día: \*\$230\.000\*/);
   assert.match(enviados[0], /ASAD LATTAFA: 1 unidad — \$195\.000/);
-  assert.doesNotMatch(enviados[0], /YARA|COCO/, 'cada ticket solo con lo suyo');
-  assert.doesNotMatch(enviados[0], /Hoy llevas/, 'el resumen del día va solo en el último');
+  assert.match(enviados[0], /Ventas del día \(2\)/);
+  assert.doesNotMatch(enviados[0], /YARA|PERFUMERO/, 'cada venta solo con lo suyo y lo que iba hasta ahí');
   assert.match(enviados[1], /Ticket 2310/);
   assert.match(enviados[1], /YARA: 15 gr — \$5\.250/);
-  assert.match(enviados[1], /Hoy llevas \$245\.000\* en 3 tickets/);
+  assert.match(enviados[1], /Total del día: \*\$245\.000\*/);
+  assert.match(enviados[1], /Ventas del día \(3\)/);
+  assert.match(enviados[1], /Efectivo \$245\.000/);
   assert.strictEqual(JSON.parse(config.ultimo_ticket_avisado).numero, 2310, 'no se vuelven a avisar');
 
   enviados.length = 0;

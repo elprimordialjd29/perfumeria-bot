@@ -436,16 +436,8 @@ async function procesarMensaje(texto, esAdmin = true) {
   }
 
   // ── Elección inicial (después del saludo de bienvenida) ──
-  if (esperandoEleccion) {
-    esperandoEleccion = false;
-    if (t === '1') {
-      return mensajeMenu();
-    }
-    if (t === '2') {
-      return '¡Perfecto! Pregúntame lo que necesites 😊\n\n_Puedes pedirme ventas, inventario, cajeros, gastos, o cualquier duda sobre perfumes._';
-    }
-    // Si escribió otra cosa, dejar que siga el flujo normal abajo
-  }
+  // El saludo ya muestra el menú completo: 1 es «ventas de hoy», como dice el menú (antes repetía el menú)
+  if (esperandoEleccion) esperandoEleccion = false;
 
   const tLow = t.toLowerCase().trim();
 

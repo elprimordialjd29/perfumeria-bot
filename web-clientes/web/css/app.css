@@ -59,14 +59,14 @@ a { color: var(--acento); }
   .barra { justify-content: center; }
   .pestanas {
     position: fixed; left: 0; right: 0; bottom: 0;
-    justify-content: space-around;
-    padding: .35rem .5rem calc(.35rem + env(safe-area-inset-bottom));
+    justify-content: space-around; gap: 0;
+    padding: .3rem .2rem calc(.3rem + env(safe-area-inset-bottom));
     background: rgba(28, 28, 30, .9); border-top: 1px solid var(--linea);
     -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   }
   .pestanas a { flex-direction: column; gap: .1rem; font-size: .75rem; color: var(--suave); padding: .35rem 1rem; border-radius: 10px; }
   .pestanas a[aria-current="page"] { background: var(--acento-suave); color: var(--acento); }
-  .pestanas svg { width: 1.5rem; height: 1.5rem; }
+  .pestanas svg { width: 1.4rem; height: 1.4rem; }
 }
 
 main { max-width: 64rem; margin: 0 auto; padding: 1.25rem; outline: none; }
@@ -262,3 +262,12 @@ label.opcion { display: flex; align-items: center; gap: .5rem; font-size: 1rem; 
 .nota-autoriza { color: var(--suave); font-size: .8rem; }
 .etiqueta .nota-autoriza { color: var(--suave); margin: .5rem 0 0; font-size: .9rem; }
 .proximos .nota-autoriza { font-style: italic; }
+
+/* ---------- Menú de abajo en el celular (manda sobre los ajustes de cada sección) ----------
+   Hasta 8 pestañas en 360–430 px: todas del mismo ancho y cada nombre completo, sin «…». */
+@media (max-width: 767px) {
+  nav.pestanas { justify-content: space-between; gap: 0; padding: .3rem .15rem calc(.3rem + env(safe-area-inset-bottom)); }
+  nav.pestanas a { flex: 1 1 auto; min-width: 0; gap: .15rem; padding: .4rem 0 .3rem; font-size: .62rem; letter-spacing: -.015em; }
+  nav.pestanas a span { max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap; font-size: inherit; }
+  nav.pestanas svg { width: 1.35rem; height: 1.35rem; }
+}

@@ -280,6 +280,11 @@ bot.on('message', async (msg) => {
     return;
   }
 
+  await responder(chatId, texto, esAdmin);
+});
+
+// Responde un texto (escrito, dictado o tocado en un botón del menú) con el agente
+async function responder(chatId, texto, esAdmin) {
   // Comandos que consultan VectorPOS (pueden tardar en cold-start de Railway)
   const COMANDOS_POS = [
     'hoy', 'mes', 'mes anterior', 'semana', 'reporte general',
@@ -345,7 +350,10 @@ bot.on('message', async (msg) => {
     clearInterval(typingInterval);
     clearTimeout(timer);
   }
-});
+}
+
+// El menú de siempre (saludo, «menú», /start, «ayuda») se cambia por el de botones
+const esMenuEscrito = (r) => typeof r === 'string' && r.includes('✨ *SALMA PERFUM*') && r.includes('📈 *VENTAS*');
 
 async function enviarRespuesta(chatId, texto, respuesta) {
   if (respuesta && typeof respuesta === 'object' && respuesta.tipo === 'archivo') {
@@ -387,7 +395,7 @@ async function enviarRespuesta(chatId, texto, respuesta) {
       parse_mode: 'Markdown',
       reply_markup: respuesta.reply_markup,
     }).catch(() => bot.sendMessage(chatId, respuesta.texto));
-  } else if (texto === 'menú' || texto === 'menu') {
+  } else if (esMenuEscrito(respuesta)) {
     // Menú: siempre incluir barra del mes arriba
     const META = parseInt(process.env.META_MENSUAL) || 10000000;
     let barraMenu = '';
@@ -406,7 +414,10 @@ async function enviarRespuesta(chatId, texto, respuesta) {
         barraMenu = `${emj} *Meta del mes:*\n${bar} ${pct}%\n💰 $${t.toLocaleString('es-CO')} / $${META.toLocaleString('es-CO')}\n⏳ Día ${dt} de ${dm}\n\n`;
       }
     } catch(_) {}
-    await enviarMensaje(chatId, barraMenu + respuesta);
+    const esAdminMenu = String(chatId) === String(ADMIN_ID);
+    const m = require('./menu-botones').menuPrincipal({ esAdmin: esAdminMenu, encabezado: barraMenu });
+    await bot.sendMessage(chatId, m.texto, { parse_mode: 'Markdown', reply_markup: m.reply_markup })
+      .catch(() => enviarMensaje(chatId, barraMenu + respuesta));
   } else {
     await enviarMensaje(chatId, respuesta);
   }
@@ -447,6 +458,22 @@ bot.on('callback_query', async (callbackQuery) => {
       console.error('❌ Error registrando:', e.message);
       await bot.sendMessage(chatId, '❌ No pude terminar el registro. Revisa VectorPOS → Gastos antes de repetirlo.').catch(() => {});
     }
+    return;
+  }
+  if (/^(ms:|mo:|mm$|mt$)/.test(datos)) {
+    const MB = require('./menu-botones');
+    const chatId = callbackQuery.message?.chat?.id;
+    const esAdmin = String(chatId) === String(ADMIN_ID);
+    if (!esAdmin && !(await db.esUsuarioAutorizado(String(chatId)).catch(() => false))) { await bot.answerCallbackQuery(callbackQuery.id).catch(() => {}); return; }
+    const msgId = callbackQuery.message?.message_id;
+    const pintar = (v) => v && bot.editMessageText(v.texto, { chat_id: chatId, message_id: msgId, parse_mode: 'Markdown', reply_markup: v.reply_markup }).catch(() => {});
+    if (datos === 'mm') { await bot.answerCallbackQuery(callbackQuery.id).catch(() => {}); await pintar(MB.menuPrincipal({ esAdmin })); return; }
+    if (datos === 'mt') { await bot.answerCallbackQuery(callbackQuery.id).catch(() => {}); await enviarMensaje(chatId, agente.mensajeBienvenida().replace(/^👋[^\n]*\n\n/, '')); return; }
+    if (datos.startsWith('ms:')) { await bot.answerCallbackQuery(callbackQuery.id).catch(() => {}); await pintar(MB.menuSeccion(datos.slice(3), { esAdmin })); return; }
+    const n = MB.opcionDeBoton(datos);
+    if (!n || !MB.opcionPermitida(n, { esAdmin })) { await bot.answerCallbackQuery(callbackQuery.id, { text: '⛔ Eso solo lo ve el administrador.' }).catch(() => {}); return; }
+    await bot.answerCallbackQuery(callbackQuery.id, { text: `${MB.nombreOpcion(n)}…` }).catch(() => {});
+    await responder(String(chatId), n, esAdmin);
     return;
   }
   if (datos === 'c:abrir') {

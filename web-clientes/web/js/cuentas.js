@@ -32,7 +32,7 @@ export function vistaCuentas(h, avisar) {
   const cuerpo = h('div', { class: 'panel-seccion', role: 'tabpanel' });
   const SUB = 'Lo que vendes, lo que gastas y lo que falta por arreglar · VectorPOS';
   const sub = h('p', { class: 'estado-datos' }, SUB);
-  const botonExcel = h('button', { class: 'primario chico', type: 'button', onclick: bajarExcel }, 'Descargar Excel');
+  const botonExcel = h('button', { class: 'secundario chico boton-excel', type: 'button', onclick: bajarExcel }, 'Descargar Excel');
   const pestanas = h('div', { class: 'segmentos', role: 'tablist', 'aria-label': 'Secciones de cuentas' },
     secciones.map(([clave, nombre]) => h('button', {
       type: 'button', role: 'tab', class: 'segmento', 'aria-selected': String(clave === actual),

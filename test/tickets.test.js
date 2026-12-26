@@ -89,3 +89,21 @@ test('lista del día: resumen arriba y cada ticket con lo suyo, en mensajes que 
   for (let i = 0; i < 40; i++) assert.ok(todo.includes(`Ticket ${3000 + i}`));
   assert.match(textoTickets([], '2026-12-26'), /No hay tickets/);
 });
+
+test('aviso venta por venta: formato de siempre, productos de ese ticket y todas las ventas del día hasta ahí', () => {
+  const { textoAvisoTicket } = require('../tickets');
+  const dia = armarTickets(leerFacturas(FACTURAS), leerLineas(LINEAS)); // 2304 ($55.000), 2309 ($200.000), 2310 anulado
+  const t = textoAvisoTicket(dia[1], dia, { fecha: '2026-12-26', metaDiaria: 322581 });
+  assert.match(t, /NUEVA VENTA — 2026-12-26/);
+  assert.match(t, /Ticket 2309 · 5:00 p\. m\. · Moises De Alba/);
+  assert.match(t, /💰 \*\+\$200\.000\*/);
+  assert.match(t, /Antes: \*\$55\.000\*/);
+  assert.match(t, /Total del día: \*\$255\.000\*/);
+  assert.match(t, /79% meta/);
+  assert.match(t, /Productos de esta venta/);
+  assert.match(t, /ASAD LATTAFA: 1 unidad — \$195\.000/);
+  assert.match(t, /Ventas del día \(2\)/);
+  assert.match(t, /11:53 a\. m\. · \$55\.000 — 212 VIP BLACK, CREED SILVER y 1 más/);
+  assert.match(t, /👉 5:00 p\. m\. · \$200\.000 — ASAD LATTAFA, TAPA PLANA 100ML/);
+  assert.doesNotMatch(t, /2310|ANULAD/, 'lo que viene después no sale en el aviso de esta venta');
+});

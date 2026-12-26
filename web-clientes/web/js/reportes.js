@@ -19,6 +19,7 @@ const SECCIONES = [
 const INFORMES = {
   ventas: [
     ['1', 'Ventas de hoy', 'Total, productos vendidos y meta del día'],
+    ['61', 'Tickets de hoy', 'Venta por venta: hora, quién vendió y cada producto'],
     ['2', 'Ventas del mes', 'Avance de la meta y ranking de cajeros'],
     ['4', 'Últimos 7 días', 'Total, tickets, medios de pago y productos'],
     ['3', 'Mes anterior', 'Cierre completo del mes pasado'],
