@@ -1488,6 +1488,8 @@ async function obtenerCategoriaProductos() {
   await consultarTodoInventario({ fresco: true }).catch(() => null);
   return _mapaCategCache?.mapa || {};
 }
+/** El catálogo que ya está en memoria (sin abrir VectorPOS); {} si todavía no se ha leído */
+function mapaCategoriasEnMemoria() { return _mapaCategCache?.mapa || {}; }
 function _guardarMapaCategorias(catalogo) {
   const mapa = require('./lectura-pos').mapaCategorias(catalogo);
   if (Object.keys(mapa).length) {
@@ -2643,6 +2645,7 @@ module.exports = {
   edadInventario,
   parsearCostoJSON,
   obtenerCategoriaProductos,
+  mapaCategoriasEnMemoria,
   extraerHistoricoFacturas,
   extraerFacturasConSesion,
   calcularVelocidadInventario,

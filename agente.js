@@ -1271,6 +1271,14 @@ function bloquesMeta(total, desde, hasta) {
 // REPORTES VECTORPOS POR PERÍODO
 // ──────────────────────────────────────────────
 
+// Cantidad con su medida real: gramos para esencias, unidades para originales y envases
+// (catálogo de VectorPOS en memoria; un «gramo» carísimo es un original)
+function cantidadConUnidad(p) {
+  const vn = require('./venta-nueva');
+  const q = { nombre: p.nombre, cantidad: p.cantidad || 0, valor: p.valorProd ?? p.valor ?? p.valorNeto ?? 0 };
+  return vn.cantidadTexto(q.cantidad, vn.unidadDe(q, monitor.mapaCategoriasEnMemoria(), (n) => monitor.inferirCategoria(n)));
+}
+
 async function reportesMesAnterior() {
   const hoy = ahoraColombia();
   const primerDiaMesAnt = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() - 1, 1));
@@ -2589,9 +2597,7 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
           msg += `\n📦 *Productos vendidos:*\n`;
           const medallas = ['🥇','🥈','🥉','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟'];
           prods.forEach((p, i) => {
-            const cat = monitor.inferirCategoria(p.nombre);
-            const uni = cat.startsWith('ESENCIAS') ? 'gr' : 'uds';
-            msg += `${medallas[i]} *${p.nombre}*: ${p.cantidad} ${uni}\n`;
+            msg += `${medallas[i]} *${p.nombre}*: ${cantidadConUnidad(p)}\n`;
           });
         }
       } else if (productos.length > 0) {
@@ -2603,9 +2609,7 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
         msg += `\n📦 *Productos vendidos:*\n`;
         const medallas = ['🥇','🥈','🥉','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟'];
         productos.forEach((p, i) => {
-          const cat = monitor.inferirCategoria(p.nombre);
-          const uni = cat.startsWith('ESENCIAS') ? 'gr' : 'uds';
-          msg += `${medallas[i]} *${p.nombre}*: ${p.cantidad} ${uni}\n`;
+          msg += `${medallas[i]} *${p.nombre}*: ${cantidadConUnidad(p)}\n`;
         });
       }
     }

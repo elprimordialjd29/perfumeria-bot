@@ -12,11 +12,11 @@ let telegramBot = null;
 let adminId = null;
 
 // Muestra cantidad con unidad correcta según categoría del producto
+// (categoría real del catálogo; si el «gramo» sale carísimo es un original y va por unidad)
 function formatCantidadProducto(p) {
-  const cantidad = p.unidades || p.cantidad || 0;
-  const cat = monitor.inferirCategoria(p.producto || p.nombre || '', p.medida || '');
-  const esEsencia = cat.startsWith('ESENCIAS');
-  return `${cantidad} ${esEsencia ? 'gr' : 'uds'}`;
+  const vn = require('./venta-nueva');
+  const q = { nombre: p.producto || p.nombre || '', cantidad: p.unidades || p.cantidad || 0, valor: p.valor || 0 };
+  return vn.cantidadTexto(q.cantidad, vn.unidadDe(q, monitor.mapaCategoriasEnMemoria(), (n) => monitor.inferirCategoria(n, p.medida || '')));
 }
 
 function iniciar(bot) {
@@ -525,6 +525,17 @@ async function detectarNuevaVenta() {
     // Marcar como notificado ANTES de enviar para evitar que otra instancia lo haga también
     await db.guardarConfig('ultima_notif_venta', JSON.stringify({ total: totalActual, ts: Date.now(), fecha: hoy }));
 
+    // Foto de los productos del día: el próximo aviso muestra solo lo que entró en esa venta
+    const vn = require('./venta-nueva');
+    let fotoAntes = null;
+    try {
+      const raw = await db.leerConfig('foto_productos_ventas');
+      const guardada = raw ? JSON.parse(raw) : null;
+      if (guardada?.fecha === hoy) fotoAntes = guardada.foto;
+      else if (ultimoTotalConocido === 0) fotoAntes = {}; // primera venta del día: todo es nuevo
+    } catch (_) {}
+    await db.guardarConfig('foto_productos_ventas', JSON.stringify({ fecha: hoy, foto: vn.fotoProductos(productos) }));
+
     await db.actualizarConfig({
       ultimo_total_ventas: String(totalActual),
       ultima_fecha_ventas: hoy,
@@ -544,8 +555,11 @@ async function detectarNuevaVenta() {
     const barra      = Math.min(Math.round(pct / 10), 10);
     const progreso   = '🟩'.repeat(barra) + '⬜'.repeat(10 - barra);
 
-    // Últimos productos vendidos
-    const ultimos = productos.filter(p => !esSrv(p.nombre) && !esConsumible(p.nombre)).slice(0, 3);
+    // Lo que entró en esta venta (o, si no se sabe, lo más vendido del día) con su medida real
+    const esProducto = (p) => !esSrv(p.nombre) && !esConsumible(p.nombre);
+    const deEstaVenta = vn.productosDeEstaVenta(fotoAntes, productos);
+    const ultimos = (deEstaVenta || productos).filter(esProducto).slice(0, deEstaVenta ? 6 : 3);
+    const mapaCateg = await monitor.obtenerCategoriaProductos().catch(() => ({}));
 
     let msg = `🛍️ *NUEVA VENTA — ${hoy}*\n\n`;
     msg += `💰 *+$${fp(nuevaVenta)}*\n`;
@@ -556,12 +570,11 @@ async function detectarNuevaVenta() {
     if (nequi > 0)    msg += `📱 Nequi: $${fp(nequi)}\n`;
     msg += `\n${progreso} ${pct}% meta\n`;
     if (ultimos.length > 0) {
-      msg += `\n📦 *Productos:*\n`;
+      msg += deEstaVenta ? `\n📦 *En esta venta:*\n` : `\n📦 *Lo más vendido hoy:*\n`;
       ultimos.forEach(p => {
-        const cat = monitor.inferirCategoria(p.nombre);
-        const uni = cat.startsWith('ESENCIAS') ? 'gr' : 'uds';
+        const uni = vn.unidadDe(p, mapaCateg, monitor.inferirCategoria);
         const val = p.valor > 0 ? ` — $${fp(p.valor)}` : '';
-        msg += `• *${p.nombre}*: ${p.cantidad} ${uni}${val}\n`;
+        msg += `• *${p.nombre}*: ${vn.cantidadTexto(p.cantidad, uni)}${val}\n`;
       });
     }
     msg += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
@@ -647,12 +660,8 @@ async function enviarReporteMediodia() {
       const medallas = ['🥇','🥈','🥉'];
       prodFiltrados.slice(0, 3).forEach((p, i) => {
         const nombre = p.producto || p.nombre || '';
-        const cat = monitor.inferirCategoria(nombre, p.medida || '');
-        const esEsencia = cat.startsWith('ESENCIAS');
-        const uni = esEsencia ? 'gr' : 'uds';
-        const cantidad = p.unidades || p.cantidad || 0;
         const val = (p.valor || 0) > 0 ? ` — $${fp(p.valor)}` : '';
-        msg += `${medallas[i]} *${nombre}*: ${cantidad} ${uni}${val}\n`;
+        msg += `${medallas[i]} *${nombre}*: ${formatCantidadProducto(p)}${val}\n`;
       });
     }
 
