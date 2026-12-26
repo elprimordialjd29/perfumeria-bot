@@ -675,6 +675,8 @@ async function postIniciar() {
         const exp = require('./explorar-pos');
         // Revisión de ventas de un día: solo lee informes (va primero para no caer en /venta/ de abajo)
         const dia = process.env.EXPLORAR.match(/^revisar-ventas-(\d{4}-\d{2}-\d{2})/);
+        const tk = process.env.EXPLORAR.match(/^tickets-(\d{4}-\d{2}-\d{2})/);
+        if (tk) { await exp.correrTickets(tk[1]); return; }
         if (dia) {
           const { browser: b, page: pg } = await monitor.crearSesionPOS({ background: true });
           let prods = [], gen = null;

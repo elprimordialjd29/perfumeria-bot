@@ -876,4 +876,41 @@ async function correr() {
   return mapa;
 }
 
-module.exports = { ESCRITURA, ponerCandado, correrFaltantes, correrSaldo, correrSaldoReal, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
+// Recorrido 10 (solo lectura, con candado): ¿dónde muestra VectorPOS cada ticket con sus productos?
+// Lista el menú de ventas/facturas y abre esas pantallas para un día, mostrando columnas y pocas filas.
+async function correrTickets(fecha) {
+  log(`Recorrido 10: tickets del ${fecha} (solo lectura, con candado)…`);
+  const { browser, page } = await monitor.crearSesionPOS();
+  const base = monitor.BASE || 'https://pos.vectorpos.com.co';
+  const ID = process.env.VECTORPOS_ID || 'A21431100100001';
+  const esperar = ms => new Promise(r => setTimeout(r, ms));
+  const trozos = (t, x) => { const s = (typeof x === 'string' ? x : JSON.stringify(x)); for (let i = 0; i < Math.min(s.length, 4200); i += 700) log(`T10 ${t} [${i / 700 | 0}]`, s.slice(i, i + 700)); };
+  const bloqueados = [];
+  try {
+    await ponerCandado(page, bloqueados);
+    await page.goto(`${base}/`, { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    const TEMA = /venta|factur|ticket|tiquet|document|detalle|comprob|recibo|pedido|cuenta|cierre|kardex|movimiento|anulac|correcc/i;
+    const menu = (await leerEnlaces(page)).filter(e => TEMA.test(e.texto + ' ' + e.href));
+    trozos('menu', [...new Set(menu.map(m => `${m.seccion ? m.seccion + ' › ' : ''}${m.texto}=${ruta(m.href)}`))]);
+    const SEGURAS = ['ventas%2Fcierres', 'correcciones/index'];
+    const rutas = [...new Set([
+      ...menu.map(m => ruta(m.href)).filter(r => /^[\w%-]+\/[\w%-]+$/.test(r) && (SEGURAS.includes(r) || (!ESCRITURA.test(r) && !PELIGRO.test(r)))),
+      'ventas/facturas', 'ventas/documentos', 'ventas/detallado', 'ventas/detalle', 'ventas/index', 'facturacion/index', 'kardex/index', ...SEGURAS,
+    ])].slice(0, 22);
+    for (const r of rutas) {
+      try {
+        await page.goto(`${base}/index.php?r=${r}&idSyA=${ID}&fechaInicial=${fecha}&fechaFinal=${fecha}`, { waitUntil: 'networkidle2', timeout: 25000 });
+        await page.waitForFunction(() => document.querySelectorAll('table tr').length > 1, { timeout: 8000 }).catch(() => {});
+        await esperar(800);
+        if (/login/i.test(page.url())) { log(`T10 ${r}: pide login`); continue; }
+        const v = await leerVisible(page);
+        trozos(`pantalla ${r}`, { url: page.url().replace(/idSyA=[^&]+/, 'idSyA=…'), titulos: v.titulos, campos: v.campos.slice(0, 20), botones: v.botones.slice(0, 25), tablas: v.tablas, filas: await leerTabla(page, 6) });
+      } catch (e) { log(`T10 ${r}: error ${e.message}`); }
+    }
+  } finally {
+    await browser.close().catch(() => {});
+    log(`T10 bloqueados por el candado: ${JSON.stringify([...new Set(bloqueados)].slice(0, 30))}`);
+  }
+}
+
+module.exports = { correrTickets, ESCRITURA, ponerCandado, correrFaltantes, correrSaldo, correrSaldoReal, correrAjuste, esLecturaSegura, correr, correrVenta, correrEnsayoVenta, correrCaja, correrFormularios, correrGasto, correrCompra, correrCompraFilas, leerPantalla, leerVisible };
