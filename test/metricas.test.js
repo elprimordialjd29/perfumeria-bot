@@ -28,3 +28,17 @@ test('ponerHoyEnVivo: la tarjeta «Hoy» toma la lectura más reciente del infor
   assert.equal(ponerHoyEnVivo(vacio, 45000, '2026-12-24'), true);
   assert.deepEqual(vacio.serie[0], { fecha: '2026-12-24', totalVentas: 45000, tickets: 0, efectivo: 0, bancolombia: 0, nequi: 0, enVivo: true });
 });
+
+test('meta del día acumulativa: lo que no se vendió se suma completo al día siguiente', () => {
+  const { calcularMetricas } = require('../metricas');
+  const d = (fecha, totalVentas) => ({ fecha, totalVentas, tickets: 1, efectivo: 0, bancolombia: 0, nequi: 0 });
+  const m = (serie, hoy) => calcularMetricas({ hoy, serie, cajeros: [], horas: [], metaMensual: 3000000, generado: new Date() });
+  // Meta por día $100.000 (junio, 30 días). Día 1 vendió 60.000 (faltaron 40.000), día 2 vendió 70.000 (faltaron 30.000)
+  assert.strictEqual(m([d('2026-06-01', 60000), d('2026-06-02', 70000)], '2026-06-03').metaHoy, 170000);
+  // Las ventas de hoy no la cambian durante el día
+  assert.strictEqual(m([d('2026-06-01', 60000), d('2026-06-02', 70000), d('2026-06-03', 90000)], '2026-06-03').metaHoy, 170000);
+  // Si un día se vende de más, lo que sobra se descuenta del siguiente
+  assert.strictEqual(m([d('2026-06-01', 150000)], '2026-06-02').metaHoy, 50000);
+  // Si ya se pasó de lo acumulado, la meta de hoy es 0 (no negativa)
+  assert.strictEqual(m([d('2026-06-01', 400000)], '2026-06-02').metaHoy, 0);
+});

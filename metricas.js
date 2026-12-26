@@ -57,7 +57,11 @@ function calcularMetricas({ hoy, serie, cajeros, horas, metaMensual, generado, d
   // No cambia durante el día y se recalcula sola cada día después del cierre.
   const diasQuedan = Math.max(1, diasMes - diaActual + 1);
   const faltabaAlCierre = Math.max(0, metaMensual - cerrado);
-  const metaHoy = Math.round(faltabaAlCierre / diasQuedan);
+  // Ritmo: lo que falta del mes repartido entre los días que quedan («necesitas X por día»)
+  const necesarioPorDia = Math.round(faltabaAlCierre / diasQuedan);
+  // Meta de hoy ACUMULATIVA: la meta de cada día hasta hoy, menos lo vendido hasta ayer.
+  // Lo que no se vendió un día se suma completo al siguiente; lo que se vendió de más, se descuenta.
+  const metaHoy = Math.max(0, Math.min(faltabaAlCierre, Math.round(metaDiaria * diaActual - cerrado)));
   const cerrados30 = ultimos30.filter(d => d.fecha !== hoy);
   const promedio30 = cerrados30.length ? Math.round(cerrados30.reduce((s, d) => s + d.total, 0) / cerrados30.length) : 0;
 
@@ -93,7 +97,7 @@ function calcularMetricas({ hoy, serie, cajeros, horas, metaMensual, generado, d
   const mejorDiaMes = diasDelMes.reduce((a, b) => (b.total > a.total ? b : a), { total: 0 });
 
   return {
-    hoy, diaActual, diasMes, metaMensual, metaDiaria, metaHoy, diasQuedan, cerrado, faltabaAlCierre,
+    hoy, diaActual, diasMes, metaMensual, metaDiaria, metaHoy, necesarioPorDia, diasQuedan, cerrado, faltabaAlCierre,
     nombreMesActual: MESES[mes - 1], nombreMesAnt: MESES[mesAnt - 1],
     totalHoy, ticketsHoy, totalMes, ticketsMes,
     ticketPromedio: ticketsMes ? Math.round(totalMes / ticketsMes) : 0,

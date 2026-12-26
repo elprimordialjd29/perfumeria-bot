@@ -166,7 +166,7 @@ export async function vistaReportes(h, avisar) {
   // ── Cifras y gráficas ──
   const horaBogota = (f) => (f ? new Date(f).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit', hour12: true }) : '—');
   function pintar(m) {
-    // Meta de hoy: lo que faltaba al cierre de ayer ÷ días que quedan. Fija en el día; se recalcula tras cada cierre.
+    // Meta de hoy acumulativa (la calcula metricas.js): lo que no se vendió antes se suma a hoy. Fija durante el día.
     const necesario = m.metaHoy ?? Math.max(0, (m.metaMensual - (m.totalMes - m.totalHoy)) / Math.max(1, m.diasMes - m.diaActual + 1));
     const pct = Math.min(100, m.pctMeta);
     const ritmo = (m.diaActual / m.diasMes) * 100;
