@@ -51,4 +51,35 @@ function resumenDia(productos, mapa = {}, inferir = () => '') {
   return [...lineas, `Total productos: $${fp(total)}`].join('\n');
 }
 
-module.exports = { unidadDe, cantidadTexto, fotoProductos, productosDeEstaVenta, resumenDia, PRECIO_MAX_GRAMO };
+// Grupos del aviso, en este orden. La categoría viene del catálogo de VectorPOS.
+const GRUPOS = [
+  { clave: 'originales', titulo: '✨ *Originales*', es: (c, u) => c.startsWith('ORIGINAL') || (!c && u === 'und') },
+  { clave: 'replicas', titulo: '💎 *Réplicas 1.1*', es: (c) => c.startsWith('REPLICA') || c.startsWith('RÉPLICA') },
+  { clave: 'esencias', titulo: '🧪 *Esencias*', es: (c, u) => u === 'gr' },
+  { clave: 'envases', titulo: '🫙 *Envases y tapas*', es: (c) => c.startsWith('ENVASE') || c.includes('TAPA') },
+  { clave: 'otros', titulo: '📦 *Otros*', es: () => true },
+];
+
+/** Texto para Telegram: productos agrupados (originales, esencias, envases…) con subtotal por grupo. */
+function ventaOrganizada(productos, mapa = {}, inferir = () => '') {
+  const fp = (v) => Math.round(v || 0).toLocaleString('es-CO');
+  const grupos = GRUPOS.map((g) => ({ ...g, items: [] }));
+  for (const p of productos || []) {
+    const cat = String(mapa[limpiarNombre(p.nombre).toLowerCase()] || inferir(p.nombre) || '').toUpperCase();
+    const uni = unidadDe(p, mapa, inferir);
+    grupos.find((g) => g.es(cat, uni)).items.push({ ...p, uni });
+  }
+  const bloques = [];
+  for (const g of grupos) {
+    if (!g.items.length) continue;
+    g.items.sort((a, b) => (b.valor || 0) - (a.valor || 0));
+    const sub = g.items.reduce((s, p) => s + (p.valor || 0), 0);
+    const cant = g.items.reduce((s, p) => s + (p.cantidad || 0), 0);
+    const medida = g.clave === 'esencias' ? ` (${cantidadTexto(cant, 'gr')})` : g.items.length > 1 ? ` (${cantidadTexto(cant, 'und')})` : '';
+    bloques.push([`${g.titulo}${medida} — $${fp(sub)}`,
+      ...g.items.map((p) => `• ${p.nombre}: ${cantidadTexto(p.cantidad, p.uni)}${p.valor > 0 ? ` — $${fp(p.valor)}` : ''}`)].join('\n'));
+  }
+  return bloques.join('\n\n');
+}
+
+module.exports = { unidadDe, cantidadTexto, fotoProductos, productosDeEstaVenta, resumenDia, ventaOrganizada, PRECIO_MAX_GRAMO };

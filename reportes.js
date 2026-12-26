@@ -558,25 +558,20 @@ async function detectarNuevaVenta() {
     // Lo que entró en esta venta (o, si no se sabe, lo más vendido del día) con su medida real
     const esProducto = (p) => !esSrv(p.nombre) && !esConsumible(p.nombre);
     const deEstaVenta = vn.productosDeEstaVenta(fotoAntes, productos);
-    const ultimos = (deEstaVenta || productos).filter(esProducto).slice(0, deEstaVenta ? 6 : 3);
+    const vendidos = (deEstaVenta || productos).filter(esProducto);
     const mapaCateg = await monitor.obtenerCategoriaProductos().catch(() => ({}));
+    const hora = new Date().toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' });
 
-    let msg = `🛍️ *NUEVA VENTA — ${hoy}*\n\n`;
-    msg += `💰 *+$${fp(nuevaVenta)}*\n`;
-    if (ultimoTotalConocido > 0) msg += `📊 Antes: *$${fp(ultimoTotalConocido)}*\n`;
-    msg += `📊 Total del día: *$${fp(totalActual)}*\n`;
-    if (efectivo > 0) msg += `💵 Efectivo: $${fp(efectivo)}\n`;
-    if (banco > 0)    msg += `🏦 Transferencia: $${fp(banco)}\n`;
-    if (nequi > 0)    msg += `📱 Nequi: $${fp(nequi)}\n`;
-    msg += `\n${progreso} ${pct}% meta\n`;
-    if (ultimos.length > 0) {
-      msg += deEstaVenta ? `\n📦 *En esta venta:*\n` : `\n📦 *Lo más vendido hoy:*\n`;
-      ultimos.forEach(p => {
-        const uni = vn.unidadDe(p, mapaCateg, monitor.inferirCategoria);
-        const val = p.valor > 0 ? ` — $${fp(p.valor)}` : '';
-        msg += `• *${p.nombre}*: ${vn.cantidadTexto(p.cantidad, uni)}${val}\n`;
-      });
+    // 1) Qué se vendió (agrupado y con subtotales)  2) cómo va el día
+    let msg = `🛍️ *NUEVA VENTA · $${fp(nuevaVenta)}*\n_${hoy} · ${hora}_\n\n`;
+    if (vendidos.length > 0) {
+      if (!deEstaVenta) msg += `_Todavía no sé qué entró en esta venta; esto es lo vendido hoy:_\n\n`;
+      msg += vn.ventaOrganizada(vendidos, mapaCateg, monitor.inferirCategoria) + '\n';
     }
+    msg += `\n📊 *Hoy llevas $${fp(totalActual)}*${ultimoTotalConocido > 0 ? ` (antes $${fp(ultimoTotalConocido)})` : ''}\n`;
+    const pagos = [efectivo > 0 && `💵 Efectivo $${fp(efectivo)}`, banco > 0 && `🏦 Transferencia $${fp(banco)}`, nequi > 0 && `📱 Nequi $${fp(nequi)}`].filter(Boolean);
+    if (pagos.length) msg += pagos.join(' · ') + '\n';
+    msg += `${progreso} ${pct}% de la meta del día ($${fp(metaDiaria)})\n`;
     msg += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
     await notificar('🛍️ Nueva Venta', msg);
   } catch(e) {
@@ -864,7 +859,7 @@ async function manejarCallbackContenido(bot, callbackQuery) {
 }
 
 module.exports = {
-  iniciar, notificar,
+  iniciar, notificar, detectarNuevaVenta,
   enviarReporteDiario, enviarReporteSemanal,
   enviarPlanContenidoSemanal, enviarRecordatorioContenido, manejarCallbackContenido,
 };

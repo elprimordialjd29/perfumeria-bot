@@ -54,3 +54,22 @@ test('resumen del día: cada producto con su categoría, medida y valor, y el to
   assert.match(r, /212 VIP BLACK · ESENCIAS M · 50 gr · \$17\.500/);
   assert.match(r, /Total productos: \$222\.500/);
 });
+
+test('venta organizada: originales, esencias (con gramos) y envases, cada grupo con su subtotal', () => {
+  const { ventaOrganizada } = require('../venta-nueva');
+  const mapa = { 'asad lattafa': 'ORIGINALES', '212 vip black': 'ESENCIAS M', 'yara': 'ESENCIAS F', 'tapa plana 50 ml': 'ENVASE', 'envase singler color 30ml': 'ENVASE' };
+  const t = ventaOrganizada([
+    { nombre: 'YARA', cantidad: 15, valor: 5250 },
+    { nombre: 'ENVASE SINGLER COLOR 30ML', cantidad: 8, valor: 76550 },
+    { nombre: 'ASAD LATTAFA', cantidad: 1, valor: 195000 },
+    { nombre: '212 VIP BLACK', cantidad: 50, valor: 17500 },
+    { nombre: 'TAPA PLANA 50 ML', cantidad: 2, valor: 16000 },
+  ], mapa);
+  const orden = ['Originales', 'Esencias', 'Envases y tapas'].map((g) => t.indexOf(g));
+  assert.ok(orden.every((i) => i >= 0) && orden[0] < orden[1] && orden[1] < orden[2], t);
+  assert.match(t, /Originales\* — \$195\.000/);
+  assert.match(t, /Esencias\* \(65 gr\) — \$22\.750/);
+  assert.match(t, /Envases y tapas\* \(10 unidades\) — \$92\.550/);
+  assert.ok(t.indexOf('212 VIP BLACK') < t.indexOf('YARA'), 'dentro del grupo, de mayor a menor valor');
+  assert.match(t, /ASAD LATTAFA: 1 unidad — \$195\.000/);
+});
