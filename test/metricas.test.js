@@ -3,13 +3,14 @@ const assert = require('node:assert/strict');
 const { metaDeHoy } = require('../metricas');
 
 test('metaDeHoy: Chu usa la misma «meta de hoy» del panel (lo que faltaba al cierre de ayer ÷ días que quedan)', async () => {
-  const estadisticas = { obtenerDatosRapido: async () => ({ datos: 'd' }), calcularMetricas: d => (d === 'd' ? { metaHoy: 708778, diasQuedan: 8 } : null) };
-  assert.deepEqual(await metaDeHoy(estadisticas, { necesario: 732111, diasQuedan: 8 }), { necesario: 708778, diasQuedan: 8 });
+  const estadisticas = { obtenerDatosRapido: async () => ({ datos: 'd' }), calcularMetricas: d => (d === 'd' ? { metaHoy: 708778, necesarioPorDia: 650000, diasQuedan: 8 } : null) };
+  // porDia: lo que falta del mes ÷ días que quedan (para «necesario por día»), aparte de la meta de hoy acumulada
+  assert.deepEqual(await metaDeHoy(estadisticas, { necesario: 732111, diasQuedan: 8 }), { necesario: 708778, porDia: 650000, diasQuedan: 8 });
 });
 
 test('metaDeHoy: si no hay datos del panel, queda la cuenta de respaldo', async () => {
   const estadisticas = { obtenerDatosRapido: async () => { throw new Error('caído'); } };
-  assert.deepEqual(await metaDeHoy(estadisticas, { necesario: 732111, diasQuedan: 8 }), { necesario: 732111, diasQuedan: 8 });
+  assert.deepEqual(await metaDeHoy(estadisticas, { necesario: 732111, diasQuedan: 8 }), { necesario: 732111, porDia: 732111, diasQuedan: 8 });
 });
 
 test('ponerHoyEnVivo: la tarjeta «Hoy» toma la lectura más reciente del informe de hoy', () => {

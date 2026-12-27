@@ -1067,7 +1067,7 @@ async function analizarLibre(query) {
       ctx += `   Promedio diario real: $${promDiario.toLocaleString('es-CO')}\n`;
       ctx += `   Proyección fin de mes a ritmo actual: $${proyeccion.toLocaleString('es-CO')}\n`;
       if (faltaMeta > 0) {
-        const { necesario } = await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: Math.round(faltaMeta / diasRestantes) });
+        const { porDia: necesario } = await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: Math.round(faltaMeta / diasRestantes) });
         ctx += `   Falta para meta: $${faltaMeta.toLocaleString('es-CO')} (necesario $${necesario.toLocaleString('es-CO')}/día)\n`;
       } else {
         ctx += `   ✅ META CUMPLIDA con $${(totalMes-meta).toLocaleString('es-CO')} de excedente\n`;
@@ -1156,7 +1156,7 @@ async function reporteGeneral() {
     const faltaMeta  = Math.max(0, meta - totalMes);
     const pctMeta    = ((totalMes / meta) * 100).toFixed(1);
     // Misma «meta de hoy» que el panel: lo que faltaba al cierre de ayer ÷ días que quedan (contando hoy)
-    const { necesario: promNecesario, diasQuedan } = await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: Math.round(faltaMeta / diasRestantes), diasQuedan: diasRestantes });
+    const { porDia: promNecesario, diasQuedan } = await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: Math.round(faltaMeta / diasRestantes), diasQuedan: diasRestantes });
     const barra  = Math.min(Math.round(Number(pctMeta) / 10), 10);
     const progreso = '🟩'.repeat(barra) + '⬜'.repeat(10 - barra);
 
@@ -1219,11 +1219,13 @@ async function metaSiEsHoy(desde, hasta) {
   const hoy = monitor.fechaHoy();
   if (desde !== hoy || hasta !== hoy) return null;
   const [a, m] = hoy.split('-').map(Number);
-  return require('./metricas').metaDelDia(estadisticas, { meta: parseInt(process.env.META_MENSUAL) || 10000000, diasEnMes: new Date(a, m, 0).getDate() });
+  return require('./metricas').detalleMetaHoy(estadisticas, { meta: parseInt(process.env.META_MENSUAL) || 10000000, diasEnMes: new Date(a, m, 0).getDate() });
 }
 
-function bloquesMeta(total, desde, hasta, metaHoy = null) {
+function bloquesMeta(total, desde, hasta, detalleHoy = null) {
   const meta = parseInt(process.env.META_MENSUAL) || 10000000;
+  // Hoy: la meta explicada por partes y el mes completo (vendido, falta, promedio y necesario por día)
+  if (detalleHoy && desde === hasta) return require('./metricas').textoMetaHoy(detalleHoy, total);
 
   // Calcular días del período
   const dDesde = new Date((desde || new Date().toISOString().split('T')[0]) + 'T12:00:00');
@@ -1234,8 +1236,7 @@ function bloquesMeta(total, desde, hasta, metaHoy = null) {
   const diasEnMes = new Date(dDesde.getFullYear(), dDesde.getMonth() + 1, 0).getDate();
 
   // Meta proporcional al período
-  // Hoy solo: la meta del panel (lo que faltaba al cierre de ayer ÷ días que quedan)
-  const metaDiaria  = metaHoy && numDias === 1 ? metaHoy : Math.round(meta / diasEnMes);
+  const metaDiaria  = Math.round(meta / diasEnMes);
   const metaPeriodo = Math.round(metaDiaria * numDias);
 
   const pct      = ((total / metaPeriodo) * 100).toFixed(1);
@@ -1251,7 +1252,8 @@ function bloquesMeta(total, desde, hasta, metaHoy = null) {
     numDias <= 22  ? `${numDias} DÍAS` : 'MES';
 
   let bloque = `\n🎯 *META ${labelPeriodo}: $${metaPeriodo.toLocaleString('es-CO')}*`;
-  bloque += ` _(${numDias} día${numDias > 1 ? 's' : ''} × $${metaDiaria.toLocaleString('es-CO')}/día)_\n`;
+  if (numDias > 1) bloque += ` _(${numDias} días × $${metaDiaria.toLocaleString('es-CO')}/día)_`;
+  bloque += '\n';
   bloque += `${progreso} ${pct}%\n`;
 
   if (faltante > 0) {
@@ -2413,9 +2415,8 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
     const fp = monitor.formatPesos;
     const meta = parseInt(process.env.META_MENSUAL) || 10000000;
     const diasEnMes = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-    // Meta del día: lo que faltaba al cierre de ayer ÷ días que quedan (se recalcula tras cada cierre)
-    let metaDiaria = Math.round(meta / diasEnMes);
-    metaDiaria = (await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: metaDiaria })).necesario || metaDiaria;
+    // Meta de hoy por partes (la normal del día + lo atrasado del mes) y el mes completo
+    const detalleHoy = await require('./metricas').detalleMetaHoy(require('./estadisticas'), { meta, diasEnMes });
     const filtro = filtroCajero.toLowerCase().trim();
 
     const esDiaUnico = desde === hasta;
@@ -2517,15 +2518,7 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
         if (nequiF > 0)    msg += `📱 Nequi: $${fp(nequiF)}\n`;
         msg += `\n`;
 
-        if (esHoy) {
-          const pct      = Math.min(100, Math.round((totalReal / metaDiaria) * 100));
-          const barra    = Math.min(Math.ceil(pct / 10), 10);
-          const progreso = '🟩'.repeat(barra) + '⬜'.repeat(10 - barra);
-          const falta    = Math.max(0, metaDiaria - totalReal);
-          msg += `🎯 *Meta del día: $${fp(metaDiaria)}*\n`;
-          msg += `${progreso} ${pct}%\n`;
-          msg += falta > 0 ? `📉 Falta: *$${fp(falta)}*\n` : `🏆 *¡Meta cumplida!*\n`;
-        }
+        if (esHoy) msg += require('./metricas').textoMetaHoy(detalleHoy, totalReal).replace(/^\n/, '');
       }
 
       // Cierres del día

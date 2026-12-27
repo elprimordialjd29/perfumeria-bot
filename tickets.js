@@ -117,7 +117,7 @@ function nombresCortos(items, max = 2) {
  * Aviso de una venta (formato de siempre): ticket, +valor, antes, total del día, meta,
  * productos de ESTA venta y todas las ventas del día hasta ella.
  */
-function textoAvisoTicket(t, dia, { fecha, metaDiaria = 0, pagos = '' } = {}) {
+function textoAvisoTicket(t, dia, { fecha, metaDiaria = 0, meta = null, pagos = '' } = {}) {
   if (t.anulada) return textoTicket(t);
   const hasta = (dia || []).filter((x) => !x.anulada && x.numero <= t.numero);
   const total = hasta.reduce((s, x) => s + x.total, 0);
@@ -131,7 +131,9 @@ function textoAvisoTicket(t, dia, { fecha, metaDiaria = 0, pagos = '' } = {}) {
   if (antes > 0) msg += `📊 Antes: *$${fp(antes)}*\n`;
   msg += `📊 Total del día: *$${fp(total)}*\n`;
   if (pagos) msg += `${pagos}\n`;
-  if (metaDiaria > 0) msg += `\n${'🟩'.repeat(barra)}${'⬜'.repeat(10 - barra)} ${pct}% meta\n`;
+  // La meta explicada (normal del día + atrasado) y el mes; sin detalle, la barra de siempre
+  if (meta) msg += '\n' + require('./metricas').textoMetaCorta(meta, total);
+  else if (metaDiaria > 0) msg += `\n${'🟩'.repeat(barra)}${'⬜'.repeat(10 - barra)} ${pct}% meta\n`;
   if (t.items.length) msg += `\n📦 *Productos de esta venta:*\n${ventaOrganizada(t.items, mapa)}\n`;
   if (!t.cuadra) msg += `\n⚠️ Los productos suman $${fp(t.suma)} y el ticket dice $${fp(t.total)}: revísalo en VectorPOS.\n`;
   msg += `\n🗓️ *Ventas del día (${hasta.length}):*\n`;

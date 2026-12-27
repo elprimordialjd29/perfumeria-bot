@@ -117,9 +117,9 @@ async function metaDeHoy(estadisticas, respaldo) {
   try {
     const { datos } = await estadisticas.obtenerDatosRapido();
     const m = estadisticas.calcularMetricas(datos);
-    if (m?.metaHoy == null) return respaldo;
-    return { necesario: m.metaHoy, diasQuedan: m.diasQuedan };
-  } catch { return respaldo; }
+    if (m?.metaHoy == null) return { porDia: respaldo.necesario, ...respaldo };
+    return { necesario: m.metaHoy, porDia: m.necesarioPorDia ?? respaldo.porDia ?? respaldo.necesario, diasQuedan: m.diasQuedan };
+  } catch { return { porDia: respaldo.necesario, ...respaldo }; }
 }
 
 /**
@@ -142,4 +142,66 @@ async function metaDelDia(estadisticas, { meta, diasEnMes }) {
   return (await metaDeHoy(estadisticas, { necesario: fija })).necesario || fija;
 }
 
-module.exports = { metaDelDia, ponerHoyEnVivo, calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };
+/**
+ * La meta de hoy por partes: la normal del día (meta del mes ÷ días), lo atrasado del mes que se suma hoy
+ * (o lo adelantado que se descuenta) y lo vendido hasta ayer. Sin datos: la meta del mes ÷ días, sin mes.
+ */
+async function detalleMetaHoy(estadisticas, { meta, diasEnMes }) {
+  const fija = Math.round(meta / diasEnMes);
+  let m = null;
+  try { m = estadisticas.calcularMetricas((await estadisticas.obtenerDatosRapido()).datos); } catch { m = null; }
+  if (m?.metaHoy == null) {
+    return { metaHoy: fija, base: fija, atrasado: 0, adelantado: 0, diasQuedan: null, metaMensual: meta, cerrado: null, diasCerrados: 0, nombreMes: '' };
+  }
+  const base = m.metaDiaria || fija;
+  return {
+    metaHoy: m.metaHoy, base,
+    atrasado: Math.max(0, m.metaHoy - base), adelantado: Math.max(0, base - m.metaHoy),
+    diasQuedan: m.diasQuedan, metaMensual: m.metaMensual || meta,
+    cerrado: m.cerrado ?? null, diasCerrados: Math.max(0, (m.diaActual || 1) - 1), nombreMes: m.nombreMesActual || '',
+  };
+}
+
+const $ = (n) => '$' + Math.round(n || 0).toLocaleString('es-CO');
+const barraMeta = (pct) => { const b = Math.min(10, Math.max(0, Math.round(pct / 10))); return '🟩'.repeat(b) + '⬜'.repeat(10 - b); };
+
+/** Bloque de Telegram con la meta de hoy explicada y el mes completo. `cerrado`: el día ya terminó. */
+function textoMetaHoy(d, total, { cerrado = false } = {}) {
+  const pct = d.metaHoy > 0 ? Math.round((total / d.metaHoy) * 100) : 100;
+  let t = `\n🎯 *META DE HOY: ${$(d.metaHoy)}*\n`;
+  if (d.atrasado > 0) t += `   ├ Meta normal del día: ${$(d.base)}\n   └ Atrasado del mes: ${$(d.atrasado)}\n`;
+  else if (d.adelantado > 0) t += `   _Meta normal ${$(d.base)} − vas adelantado ${$(d.adelantado)}_\n`;
+  t += `${barraMeta(pct)} ${Math.min(pct, 999)}%\n`;
+  const falta = d.metaHoy - total;
+  if (d.metaHoy === 0) t += `🏆 *Meta del mes cumplida:* hoy todo es ganancia extra\n`;
+  else if (falta > 0) {
+    t += `⏳ ${cerrado ? 'Faltaron' : 'Faltan'} *${$(falta)}* para ponerte al día\n`;
+    if (d.atrasado > 0) t += total >= d.base ? `✅ La meta normal del día ya se pasó (${$(d.base)})\n` : `🔸 Para la meta normal del día ${cerrado ? 'faltaron' : 'faltan'} ${$(d.base - total)}\n`;
+  } else t += `🏆 *¡Meta de hoy cumplida!* +${$(-falta)}\n`;
+
+  if (d.cerrado != null) {
+    const vendido = d.cerrado + total;
+    const faltaMes = Math.max(0, d.metaMensual - vendido);
+    t += `\n📆 *${(d.nombreMes || 'mes').toUpperCase()} · META ${$(d.metaMensual)}*\n`;
+    t += `💰 Vendido: *${$(vendido)}* (${Math.round((vendido / d.metaMensual) * 100)}%)\n`;
+    t += faltaMes > 0 ? `📉 Falta para ${$(d.metaMensual)}: *${$(faltaMes)}*\n` : `🏆 *Meta del mes cumplida* (+${$(vendido - d.metaMensual)})\n`;
+    if (d.diasCerrados > 0) t += `📊 Promedio por día: ${$(d.cerrado / d.diasCerrados)} _(${d.diasCerrados} días cerrados)_\n`;
+    if (faltaMes > 0 && d.diasQuedan) t += `📌 Necesario por día: *${$(faltaMes / d.diasQuedan)}* _(${d.diasQuedan} días, contando hoy)_\n`;
+  }
+  return t;
+}
+
+/** Dos líneas para el aviso de cada venta. */
+function textoMetaCorta(d, total) {
+  const pct = d.metaHoy > 0 ? Math.round((total / d.metaHoy) * 100) : 100;
+  let t = `${barraMeta(pct)} ${Math.min(pct, 999)}% de la meta de hoy (${$(d.metaHoy)})\n`;
+  if (d.atrasado > 0) t += `_${$(d.base)} del día + ${$(d.atrasado)} atrasados_${total >= d.base ? ' · ✅ meta normal del día ya se pasó' : ''}\n`;
+  if (d.cerrado != null) {
+    const vendido = d.cerrado + total;
+    const faltaMes = Math.max(0, d.metaMensual - vendido);
+    t += `📆 Mes: ${$(vendido)} de ${$(d.metaMensual)}${faltaMes > 0 ? ` · faltan ${$(faltaMes)}` : ' · 🏆 cumplida'}\n`;
+  }
+  return t;
+}
+
+module.exports = { detalleMetaHoy, textoMetaHoy, textoMetaCorta, metaDelDia, ponerHoyEnVivo, calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };

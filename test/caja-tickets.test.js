@@ -33,7 +33,8 @@ test('la caja de hoy muestra cada ticket con sus productos y la meta del panel',
   const t = typeof r === 'string' ? r : r.partes.join('\n');
   assert.match(t, /MOVIMIENTO DE CAJA/);
   assert.match(t, /Total: \*\$235\.000\*/);
-  assert.match(t, /Meta del día: \$892\.667/);
+  assert.match(t, /META DE HOY: \$892\.667/);
+  assert.match(t, /Atrasado del mes: \$570\.086/);
   assert.match(t, /Ventas del día \(2 tickets\)/);
   assert.match(t, /🧾 \*2309\* · 4:55 p\. m\. · \$200\.000\n {3}• ASAD LATTAFA: 1 unidad — \$195\.000/);
   assert.match(t, /🧾 \*2303\* · 9:43 a\. m\. · \$35\.000\n {3}• HAYA: 15 gr/);
@@ -44,5 +45,6 @@ test('la caja de hoy muestra cada ticket con sus productos y la meta del panel',
 test('«ventas de hoy» usa la misma meta del día que la caja', async () => {
   const r = await require('../agente').procesarMensaje('1', true);
   const t = typeof r === 'string' ? r : (r.partes || [r.texto || '']).join('\n');
-  assert.match(t, /META DÍA: \$892\.667/);
+  assert.match(t, /META DE HOY: \$892\.667/);
+  assert.doesNotMatch(t, /1 día ×/);
 });

@@ -202,15 +202,19 @@ async function enviarReporteMatutino() {
       });
     }
 
+    const dMeta = await detalleHoy(meta, diasEnMes);
+    if (dMeta.cerrado != null) msg1 += textoMetaHoy(dMeta, 0);
+    else {
     msg1 += `\n📊 *AVANCE DEL MES*\n`;
     msg1 += `${progreso} ${pctMeta}%\n`;
     msg1 += `💰 Vendido: *$${totalMes.toLocaleString('es-CO')}* / $${meta.toLocaleString('es-CO')}\n`;
     if (faltaMeta > 0) {
       msg1 += `📉 Falta: *$${faltaMeta.toLocaleString('es-CO')}*\n`;
-      msg1 += `📌 Necesario/día: $${promNecesario.toLocaleString('es-CO')} | Meta/día: $${metaDiaria.toLocaleString('es-CO')}\n`;
+      msg1 += `📌 Necesario por día: $${promNecesario.toLocaleString('es-CO')} · Meta de hoy: $${metaDiaria.toLocaleString('es-CO')}\n`;
       msg1 += `📆 Días restantes: ${diasRestantes}\n`;
     } else {
       msg1 += `🏆 *¡META DEL MES CUMPLIDA!*\n`;
+    }
     }
     if (cajerosMes.length > 0) {
       const totalGen = cajerosMes.reduce((s,c) => s + c.total, 0);
@@ -380,13 +384,7 @@ async function detectarNuevoCierre() {
     if (bancoDia > 0)    msg += `🏦 Bancolombia: $${fp(bancoDia)}\n`;
     if (nequiDia > 0)    msg += `📱 Nequi: $${fp(nequiDia)}\n`;
 
-    msg += `\n🎯 *Meta del día: $${fp(metaDiaria)}*\n`;
-    msg += `${progreso} ${pct}%\n`;
-    if (faltaDia > 0) {
-      msg += `📉 Faltó: *$${fp(faltaDia)}*\n`;
-    } else {
-      msg += `🏆 *¡Meta del día cumplida!*\n`;
-    }
+    msg += textoMetaHoy(await detalleHoy(meta, diasEnMes), totalDia, { cerrado: true });
 
     // Top 5 productos vendidos
     if (productos.length > 0) {
@@ -453,8 +451,7 @@ async function detectarApertura() {
     if (totalActual > 0) {
       msg += `\n📊 *Avance actual:*\n`;
       msg += `💰 Vendido: $${fp(totalActual)} | 🎫 ${ticketsTotal} tickets\n`;
-      const pct = Math.min(100, Math.round((totalActual / metaDiaria) * 100));
-      msg += `🎯 Meta del día: $${fp(metaDiaria)} (${pct}% completado)\n`;
+      msg += textoMetaCorta(await detalleHoy(meta, diasEnMes), totalActual);
     }
 
     // Primera venta del día (producto más vendido por ahora)
@@ -479,6 +476,9 @@ async function detectarApertura() {
 
 // Meta del día: la misma del panel y de «caja de hoy» (lo que faltaba al cierre de ayer ÷ días que quedan)
 const metaDelDiaHoy = (meta, diasEnMes) => require('./metricas').metaDelDia(require('./estadisticas'), { meta, diasEnMes });
+// La meta de hoy por partes (normal del día + atrasado) y el mes completo, para explicarla clara en cada mensaje
+const detalleHoy = (meta, diasEnMes) => require('./metricas').detalleMetaHoy(require('./estadisticas'), { meta, diasEnMes });
+const { textoMetaHoy, textoMetaCorta } = require('./metricas');
 
 async function detectarNuevaVenta() {
   try {
@@ -580,7 +580,7 @@ async function detectarNuevaVenta() {
     msg += `\n📊 *Hoy llevas $${fp(totalActual)}*${ultimoTotalConocido > 0 ? ` (antes $${fp(ultimoTotalConocido)})` : ''}\n`;
     const pagos = [efectivo > 0 && `💵 Efectivo $${fp(efectivo)}`, banco > 0 && `🏦 Transferencia $${fp(banco)}`, nequi > 0 && `📱 Nequi $${fp(nequi)}`].filter(Boolean);
     if (pagos.length) msg += pagos.join(' · ') + '\n';
-    msg += `${progreso} ${pct}% de la meta del día ($${fp(metaDiaria)})\n`;
+    msg += textoMetaCorta(await detalleHoy(meta, diasEnMes), totalActual);
     msg += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
     await notificar('🛍️ Nueva Venta', msg);
   } catch(e) {
@@ -606,7 +606,7 @@ async function avisarTickets({ tickets, cajeros, productos, hoy, ultimoTotalCono
 
   const meta = parseInt(process.env.META_MENSUAL) || 10000000;
   const diasEnMes = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-  const metaDiaria = await metaDelDiaHoy(meta, diasEnMes);
+  const metaDetalle = await detalleHoy(meta, diasEnMes);
   const sum = (k) => cajeros.reduce((s, c) => s + (c[k] || 0), 0);
   const pagos = [sum('efectivo') > 0 && `💵 Efectivo $${fp(sum('efectivo'))}`, sum('bancolombia') > 0 && `🏦 Transferencia $${fp(sum('bancolombia'))}`, sum('nequi') > 0 && `📱 Nequi $${fp(sum('nequi'))}`].filter(Boolean).join(' · ');
 
@@ -615,7 +615,7 @@ async function avisarTickets({ tickets, cajeros, productos, hoy, ultimoTotalCono
   for (let i = 0; i < lista.length; i++) {
     const t = lista[i], ultimoDeLista = i === lista.length - 1;
     // Los medios de pago son del día completo: van en el último aviso, que es donde ya cuadran
-    let msg = tk.textoAvisoTicket(t, tickets, { fecha: hoy, metaDiaria, pagos: ultimoDeLista ? pagos : '' });
+    let msg = tk.textoAvisoTicket(t, tickets, { fecha: hoy, meta: metaDetalle, pagos: ultimoDeLista ? pagos : '' });
     if (i === 0 && nuevos.length > MAX) msg = `_(y ${nuevos.length - MAX} ventas antes de esta; pídeme «tickets de hoy» para verlas todas)_\n\n` + msg;
     msg += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
     await notificar(t.anulada ? '❌ Ticket anulado' : '🛍️ Nueva venta', msg);
@@ -682,13 +682,7 @@ async function enviarReporteMediodia() {
         msg += `\n⚡ Hora pico: *${String(horaPico.hora).padStart(2,'0')}:00* — $${fp(horaPico.total)}\n`;
       }
 
-      msg += `\n🎯 *Meta del día: $${fp(metaDiaria)}*\n`;
-      msg += `${progreso} ${pct}%\n`;
-      if (faltaDia > 0) {
-        msg += `📉 Falta para completar: *$${fp(faltaDia)}*\n`;
-      } else {
-        msg += `🏆 *¡Meta del día ya cumplida!*\n`;
-      }
+      msg += textoMetaHoy(await detalleHoy(meta, diasEnMes), totalHoy);
     }
 
     // Top 3 productos de la mañana (con valor)
