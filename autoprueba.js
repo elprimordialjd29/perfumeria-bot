@@ -23,13 +23,14 @@ const OPCIONES = [
   ['23', 'Checklist redes hoy'],   ['24', 'Plan semana redes'],    ['32', 'Plan actual'],
   ['40', 'Gráfica tablero'],       ['41', 'Gráfica ventas vs meta'], ['42', 'Gráfica mes vs anterior'],
   ['43', 'Gráfica cajeros'],       ['44', 'Gráfica medios de pago'], ['45', 'Gráfica horas pico'],
-  ['46', 'Gráfica días semana'],
+  ['46', 'Gráfica días semana'],   ['37', 'Todas las gráficas'],   ['27', 'Análisis completo'],
   ['V',  'Ver requerimientos'],
   // Contador y auditor (diccionario.js)
   ['50', '¿Cómo voy?'],            ['51', 'Cuenta del mes'],       ['52', 'Pendientes'],
   ['53', 'Mi inversión'],          ['54', 'Auditoría'],            ['55', 'Auditoría completa'],
   ['56', 'Cuadre'],                ['57', 'Pérdida por producto'], ['58', 'Descuadre por producto'],
   ['59', 'Pérdidas en conteos'],   ['60', 'Diccionario'],          ['61', 'Tickets de hoy'],
+  ['62', 'Plata total'],           ['63', 'Valor del inventario'],
 ];
 
 // Señales de que el informe salió mal. «NaN» va con mayúsculas exactas y como palabra suelta
@@ -43,6 +44,18 @@ function pareceMalo(txt) {
   for (const re of [MALO, NAN]) {
     const m = String(txt || '').match(new RegExp(`.{0,60}(${re.source}).{0,60}`, re.flags));
     if (m) return m[0].replace(/\s+/g, ' ');
+  }
+  return null;
+}
+
+const LINEAS_LOG = 60; // para revisar cada informe línea por línea en el log
+
+/** ¿Alguna gráfica del informe no es un PNG de verdad? Devuelve el motivo o null. */
+function imagenRota(r) {
+  if (!r || (r.tipo !== 'fotos' && r.tipo !== 'paquete')) return null;
+  for (const f of r.fotos || []) {
+    const b = f?.buffer;
+    if (!b || b.length < 1000 || Buffer.from(b).subarray(1, 4).toString() !== 'PNG') return 'gráfica dañada o vacía';
   }
   return null;
 }
@@ -83,12 +96,14 @@ async function correr(procesar, progreso) {
     if (err) { estado = '❌'; motivo = err; }
     else if (!txt.trim()) { estado = '❌'; motivo = 'respuesta vacía'; }
     else if (r?.tipo === 'fotos' && !(r.fotos?.length)) { estado = '❌'; motivo = 'sin gráficas'; }
+    else if (imagenRota(r)) { estado = '❌'; motivo = imagenRota(r); }
     else if (pareceMalo(txt)) { estado = '⚠️'; motivo = pareceMalo(txt); }
     else if (seg > 90) { estado = '🐢'; motivo = `lento (${seg} s)`; }
     resultados.push({ op, nombre, estado, seg, motivo });
     console.log(`🧪 ${estado} [${op}] ${nombre} — ${seg}s${motivo ? ' — ' + motivo : ''}`);
     // Comienzo del informe para revisar cifras (sin markdown, en pocas líneas)
-    console.log('🧪   ' + txt.replace(/[*_`]/g, '').split('\n').filter(Boolean).slice(0, 14).join(' ⏎ ').slice(0, 1200));
+    const lineas = txt.replace(/[*_`]/g, '').split('\n').filter(Boolean);
+    console.log('🧪   ' + lineas.slice(0, LINEAS_LOG).join(' ⏎ ').slice(0, 4000) + (lineas.length > LINEAS_LOG ? ` ⏎ …(${lineas.length - LINEAS_LOG} líneas más)` : ''));
     if (progreso && resultados.length % 10 === 0) progreso(`🧪 Revisados ${resultados.length}/${OPCIONES.length}...`);
   }
   const ok = resultados.filter(x => x.estado === '✅').length;
@@ -101,4 +116,4 @@ async function correr(procesar, progreso) {
   return { resultados, resumen };
 }
 
-module.exports = { correr, OPCIONES, pareceMalo };
+module.exports = { correr, OPCIONES, pareceMalo, imagenRota };
