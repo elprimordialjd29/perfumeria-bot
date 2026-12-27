@@ -1,14 +1,14 @@
 // ════════════════════════════════════════════════════════════
-// «¿Cuánto tengo en plata?»: todo lo tuyo en el negocio desde que abrió.
+// «¿Cuánta plata hay en la perfumería?»: todo lo del negocio hoy, desde que abrió.
 //
-//   Lo que has puesto  = mercancía con la que abriste + lo que pusiste de tu bolsillo
-//   Lo que ha dejado   = resultado real de cada mes (ventas − costo − gastos − faltantes − lo pagado de tu bolsillo)
-//   TOTAL que tienes   = lo puesto + lo que ha dejado
-//   ├ en mercancía     = inventario de hoy al costo
-//   └ en plata         = el resto (caja, banco y Nequi)
+//   Mercancía hoy     = el inventario de hoy al costo (saldo de VectorPOS × costo por unidad)
+//   Plata del negocio = lo que entró por ventas − lo que salió en compras − gastos (todo lo anotado en VectorPOS)
+//                       Si da negativo, eso faltó y salió de tu bolsillo o de plata que no está anotada:
+//                       la plata guardada queda en $0.
+//   Total             = mercancía + plata
 //
-// La plata sale por diferencia: así no importa quién pagó cada compra. Si el dueño sacó plata
-// para él, la plata real es menos (eso VectorPOS no lo sabe). Solo cálculos, sin leer nada.
+// Se cuenta con el dinero que entró y salió, no con costos estimados: así no lo mueven costos mal
+// puestos. VectorPOS no sabe lo que hay en el banco ni si sacaste plata para ti. Solo cálculos.
 // ════════════════════════════════════════════════════════════
 const { totalBolsillo, nombreMes } = require('./cuenta-mes');
 
@@ -21,43 +21,45 @@ function armarPlataTotal({ lista = [], productos = [], h = {}, hoy = '' }) {
   const suma = (f) => meses.reduce((t, c) => t + (Number(f(c)) || 0), 0);
   const bolsillo = totalBolsillo(meses);
   const stockInicial = r(h.valorAnterior);
-  const puesto = stockInicial + bolsillo.total;
-  const ganancia = r(suma((c) => c.resultadoReal));
-  const total = puesto + ganancia;
+  const ventas = r(suma((c) => c.ventas)), gastos = r(suma((c) => c.gastos?.total)), compras = r(h.valorCompras);
+  const flujo = ventas - compras - gastos;
   const conValor = productos.filter((p) => p.hoy > 0 && p.costoUnidad > 0);
   const mercancia = r(conValor.reduce((t, p) => t + p.hoy * p.costoUnidad, 0));
+  const plata = Math.max(0, flujo);
   const mesesDudosos = meses.filter((c) => c.costoSospechoso).map((c) => c.nombre || nombreMes(c.mes));
   return {
     desde: meses[0]?.mes || '', hoy,
-    ventas: r(suma((c) => c.ventas)), costoVendido: r(suma((c) => c.costoVendido)), gastos: r(suma((c) => c.gastos?.total)),
-    stockInicial, bolsillo, puesto, ganancia, total,
-    mercancia, productosConValor: conValor.length, plata: total - mercancia,
-    rendimiento: puesto > 0 ? Math.round(((total - puesto) / puesto) * 1000) / 10 : 0,
+    ventas, compras, gastos, flujo, plata, falto: Math.max(0, -flujo),
+    mercancia, productosConValor: conValor.length, total: mercancia + plata,
+    stockInicial, bolsillo, puesto: stockInicial + bolsillo.total,
+    resultadoMeses: r(suma((c) => c.resultadoReal)),
     mesesDudosos, confiable: mesesDudosos.length === 0,
   };
 }
 
 function textoPlataTotal(p) {
-  const pct = `${p.rendimiento > 0 ? '+' : p.rendimiento < 0 ? '−' : ''}${String(Math.abs(p.rendimiento)).replace('.', ',')}%`;
   const l = [
-    '💰 *TU PLATA EN SALMA PERFUM*',
-    `_Desde ${p.desde ? nombreMes(p.desde) : 'que abriste'} hasta hoy · con las cifras de VectorPOS_`,
+    '💰 *TODA LA PLATA DE LA PERFUMERÍA*',
+    `_Desde ${p.desde ? nombreMes(p.desde) : 'que abriste'} hasta hoy · con lo anotado en VectorPOS_`,
     '',
-    `🏦 *TOTAL QUE TIENES: ${pesos(p.total)}*`,
-    `   ├ 📦 En mercancía (al costo): ${pesos(p.mercancia)} _(${p.productosConValor} productos)_`,
-    `   └ 💵 En plata (caja, banco y Nequi): ${pesos(p.plata)}`,
+    `🏦 *HOY HAY: ${pesos(p.total)}*`,
+    `   ├ 📦 En mercancía (al costo): *${pesos(p.mercancia)}* _(${p.productosConValor} productos)_`,
+    `   └ 💵 En plata guardada: *${pesos(p.plata)}*`,
     '',
-    `💼 *Lo que has puesto: ${pesos(p.puesto)}*`,
+    '🔄 *Cómo se movió la plata*',
+    `   💰 Entró por ventas: ${pesos(p.ventas)}`,
+    `   📦 Salió en compras de mercancía: ${pesos(-p.compras)}`,
+    `   🧾 Salió en gastos: ${pesos(-p.gastos)}`,
+    `   ${p.flujo >= 0 ? '✅ Quedó' : '🔻 Faltó'}: *${pesos(Math.abs(p.flujo))}*`,
+  ];
+  if (p.falto > 0) l.push(`_Las compras y los gastos fueron más que las ventas: esos ${pesos(p.falto)} salieron de tu bolsillo o de plata que no está anotada en VectorPOS. Por eso no queda plata guardada._`);
+  l.push('',
+    `💼 *Tu inversión anotada: ${pesos(p.puesto)}*`,
     `   ├ Mercancía con la que abriste: ${pesos(p.stockInicial)}`,
     `   └ De tu bolsillo después: ${pesos(p.bolsillo.total)} _(mercancía ${pesos(p.bolsillo.compras)} · gastos ${pesos(p.bolsillo.gastos)})_`,
-    '',
-    `📈 Lo que ha dejado el negocio: *${conSigno(p.ganancia)}*`,
-    `   _Ventas ${pesos(p.ventas)} − costo de lo vendido ${pesos(p.costoVendido)} − gastos ${pesos(p.gastos)} − faltantes y lo que pagaste tú_`,
-    `${p.ganancia >= 0 ? '✅' : '🔻'} Vas *${pct} sobre lo que pusiste*`,
-  ];
-  if (p.plata < 0) l.push('', `⚠️ La plata da negativa: falta anotar plata que pusiste de tu bolsillo, o hay costos mal puestos en VectorPOS. Escribe *mi inversión* para revisar lo anotado.`);
-  if (!p.confiable) l.push('', `⚠️ En ${p.mesesDudosos.join(', ')} hay costos mal puestos en VectorPOS: estas cifras son aproximadas.`);
-  l.push('', '_Si sacaste plata para ti, la plata real es menos: VectorPOS no lo sabe. Para anotar lo que pusiste: «puse 300 mil para envases»._');
+    `📈 Resultado de las cuentas mes a mes: *${conSigno(p.resultadoMeses)}*`);
+  if (!p.confiable) l.push('', `⚠️ En ${p.mesesDudosos.join(', ')} hay costos mal puestos en VectorPOS: el resultado de esos meses es aproximado.`);
+  l.push('', '_VectorPOS no sabe cuánto hay en el banco ni si sacaste plata para ti: la plata real puede ser distinta. Para anotar lo que pusiste: «puse 300 mil para envases»._');
   return l.join('\n');
 }
 

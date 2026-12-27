@@ -15,51 +15,52 @@ const productos = [
   { nombre: 'C', hoy: -3, costoUnidad: 1000 },     // negativo: no suma
   { nombre: 'D', hoy: 4, costoUnidad: 0 },         // sin costo: no suma
 ];
-const h = { valorAnterior: 2000000 };
+const h = { valorAnterior: 2000000, valorCompras: 1200000 };
 
-test('plata total: lo que pusiste, lo que dejó el negocio y cómo está repartido hoy', () => {
+test('plata total: la plata sale de lo que entró y salió de verdad, más la mercancía de hoy', () => {
   const p = armarPlataTotal({ lista, productos, h, hoy: '2025-12-20' });
   assert.equal(p.desde, '2025-11');
   assert.equal(p.ventas, 3000000);
-  assert.equal(p.stockInicial, 2000000);
-  assert.deepEqual(p.bolsillo, { total: 1500000, gastos: 500000, compras: 1000000 });
-  assert.equal(p.puesto, 3500000);            // mercancía con la que abrió + bolsillo
-  assert.equal(p.ganancia, 100000);           // 300.000 − 200.000
-  assert.equal(p.total, 3600000);             // lo puesto + lo que dejó
+  assert.equal(p.compras, 1200000);
+  assert.equal(p.gastos, 1200000);
+  assert.equal(p.flujo, 600000);              // 3.000.000 − 1.200.000 − 1.200.000
+  assert.equal(p.plata, 600000);
+  assert.equal(p.falto, 0);
   assert.equal(p.mercancia, 1500000);
   assert.equal(p.productosConValor, 2);
-  assert.equal(p.plata, 2100000);             // total − mercancía
-  assert.equal(p.rendimiento, 2.9);           // % sobre lo puesto, 1 decimal
+  assert.equal(p.total, 2100000);             // mercancía + plata
+  assert.deepEqual(p.bolsillo, { total: 1500000, gastos: 500000, compras: 1000000 });
+  assert.equal(p.puesto, 3500000);            // mercancía con la que abrió + bolsillo
+  assert.equal(p.resultadoMeses, 100000);
   assert.equal(p.confiable, true);
 });
 
 test('plata total: el texto lo explica claro para Telegram', () => {
   const t = textoPlataTotal(armarPlataTotal({ lista, productos, h, hoy: '2025-12-20' }));
-  assert.match(t, /TU PLATA EN SALMA PERFUM/);
-  assert.match(t, /TOTAL QUE TIENES: \$3\.600\.000/);
-  assert.match(t, /En mercancía \(al costo\): \$1\.500\.000/);
-  assert.match(t, /En plata \(caja, banco y Nequi\): \$2\.100\.000/);
-  assert.match(t, /Lo que has puesto: \$3\.500\.000/);
+  assert.match(t, /TODA LA PLATA DE LA PERFUMERÍA/);
+  assert.match(t, /HOY HAY: \$2\.100\.000/);
+  assert.match(t, /En mercancía \(al costo\): \*\$1\.500\.000\*/);
+  assert.match(t, /En plata guardada: \*\$600\.000\*/);
+  assert.match(t, /Entró por ventas: \$3\.000\.000/);
+  assert.match(t, /Salió en compras de mercancía: −\$1\.200\.000/);
+  assert.match(t, /Salió en gastos: −\$1\.200\.000/);
+  assert.match(t, /Quedó: \*\$600\.000\*/);
+  assert.match(t, /Tu inversión anotada: \$3\.500\.000/);
   assert.match(t, /Mercancía con la que abriste: \$2\.000\.000/);
-  assert.match(t, /De tu bolsillo después: \$1\.500\.000/);
-  assert.match(t, /Lo que ha dejado el negocio: \*\+\$100\.000\*/);
-  assert.match(t, /\+2,9% sobre lo que pusiste/);
-  assert.match(t, /sacaste plata para ti/i);
+  assert.match(t, /Resultado de las cuentas mes a mes: \*\+\$100\.000\*/);
+  assert.match(t, /no sabe cuánto hay en el banco/i);
 });
 
-test('plata total: si el negocio va perdiendo lo dice con signo menos', () => {
-  const l = [mes('2025-11', { ventas: 500000, resultadoReal: -700000 })];
-  const p = armarPlataTotal({ lista: l, productos: [], h: { valorAnterior: 1000000 }, hoy: '2025-11-30' });
-  assert.equal(p.ganancia, -700000);
-  assert.equal(p.total, 300000);
-  assert.match(textoPlataTotal(p), /Lo que ha dejado el negocio: \*−\$700\.000\*/);
-  assert.match(textoPlataTotal(p), /−70% sobre lo que pusiste/);
-});
-
-test('plata total: si la plata da negativa, avisa que falta algo por anotar', () => {
-  const p = armarPlataTotal({ lista: [mes('2025-11', { resultadoReal: 0 })], productos: [{ nombre: 'A', hoy: 10, costoUnidad: 300000 }], h: { valorAnterior: 1000000 }, hoy: '2025-11-30' });
-  assert.equal(p.plata, -2000000);
-  assert.match(textoPlataTotal(p), /da negativa/);
+test('plata total: si compras y gastos pasan las ventas, la plata guardada queda en $0 y dice cuánto faltó', () => {
+  const p = armarPlataTotal({ lista: [mes('2025-11', { ventas: 1000000, gastos: { total: 800000 } })], productos: [{ hoy: 5, costoUnidad: 100000 }], h: { valorCompras: 700000 }, hoy: '2025-11-30' });
+  assert.equal(p.flujo, -500000);
+  assert.equal(p.plata, 0);
+  assert.equal(p.falto, 500000);
+  assert.equal(p.total, 500000);
+  const t = textoPlataTotal(p);
+  assert.match(t, /Faltó: \*\$500\.000\*/);
+  assert.match(t, /esos \$500\.000 salieron de tu bolsillo/);
+  assert.match(t, /En plata guardada: \*\$0\*/);
 });
 
 test('plata total: avisa cuando algún mes tiene costos mal puestos en VectorPOS', () => {
