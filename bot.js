@@ -708,6 +708,15 @@ async function postIniciar() {
           for (const p of (r?.partes || [String(r)])) console.log('🧾 ' + p.replace(/\n/g, '\n🧾 '));
           return;
         }
+        // Valor real del inventario (solo lee VectorPOS y lo escribe en los registros)
+        if (/^inventario-real/.test(process.env.EXPLORAR)) {
+          const iv = require('./inventario-valor'), v = await require('./cuenta-pos').inventarioReal({ fresco: true });
+          console.log('📦 ' + iv.textoInventarioValor(v, { max: 40 }).replace(/\n/g, '\n📦 '));
+          const fuentes = v.productos.filter(p => p.saldo > 0).reduce((t, p) => ({ ...t, [p.fuente]: (t[p.fuente] || 0) + 1 }), {});
+          console.log('📦 Revisión ' + JSON.stringify({ total: v.total, catalogo: v.totalCatalogo, conSaldo: v.conSaldo, productos: v.productos.length, fuentes, negativos: v.negativos.length, sinCosto: v.sinCosto.length, noCuadra: v.costoNoCuadra.length }));
+          for (const p of v.productos.filter(x => x.saldo > 0).sort((a, b) => b.valor - a.valor).slice(0, 60)) console.log(`📦 · ${p.tipo} | ${p.nombre} | ${p.saldo} ${p.unidad} | compra ${p.fuente === 'compra' ? p.costo + ' (' + p.ultimaCompra + ')' : '-'} | catálogo ${p.costoCatalogo} | valor ${p.valor}`);
+          return;
+        }
         // Plata total (solo lee VectorPOS y la escribe en los registros, no le manda nada a nadie)
         if (/^plata-total/.test(process.env.EXPLORAR)) {
           const pt = require('./plata-total'), p = await require('./cuenta-pos').plataTotal({ fresco: true });

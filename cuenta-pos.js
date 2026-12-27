@@ -83,6 +83,13 @@ async function cuentas(opciones) {
   return { d, lista: armarLista(d, await require('./inversion').listar()) };
 }
 
+/** Valor real del inventario de hoy: saldo × última compra (o costo del catálogo). Solo lee. */
+async function inventarioReal(opciones = {}) {
+  const [d, inventario] = await Promise.all([leerDatos(opciones), monitor.consultarTodoInventario({ fresco: !!opciones.fresco })]);
+  if (!inventario || !inventario.length) throw new Error('VectorPOS no mostró el inventario');
+  return require('./inventario-valor').valorarInventario({ inventario, movimientos: d.v.movimientos });
+}
+
 /** Toda tu plata en el negocio: lo puesto, lo que dejó y cómo está hoy (mercancía y plata). */
 async function plataTotal(opciones) {
   const { d, lista } = await cuentas(opciones);
@@ -144,4 +151,4 @@ async function contextoParaIA() {
   return l.join('\n');
 }
 
-module.exports = { plataTotal, contextoParaIA, leerDatos, edadSeg, actualizando, cuentas, cuentasSiHay, sueldosPagados, pendientes, paqueteCuenta, textoPendientes, revisarFijos, mesesEntre };
+module.exports = { inventarioReal, plataTotal, contextoParaIA, leerDatos, edadSeg, actualizando, cuentas, cuentasSiHay, sueldosPagados, pendientes, paqueteCuenta, textoPendientes, revisarFijos, mesesEntre };
