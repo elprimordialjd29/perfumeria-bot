@@ -88,3 +88,10 @@ test('plata total en Telegram: las preguntas del dueño llegan a la plata total,
 test('plata total: solo la ve el administrador', async () => {
   assert.match(await require('../diccionario').ejecutar({ id: 'plata', arg: '' }, { esAdmin: false }), /⛔/);
 });
+
+test('la mercancía de la plata total es el valor real del inventario cuando Chu lo tiene', () => {
+  const p = armarPlataTotal({ lista, productos, h, hoy: '2025-12-20', inventario: { total: 1234000, conSaldo: 7 } });
+  assert.equal(p.mercancia, 1234000);
+  assert.equal(p.productosConValor, 7);
+  assert.equal(p.total, 1234000 + p.plata);
+});

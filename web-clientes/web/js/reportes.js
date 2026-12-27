@@ -52,6 +52,7 @@ const INFORMES = {
   cuentas: [
     ['50', '¿Cómo voy?', 'Metas del día y del mes, lo que se acaba'],
     ['62', 'Tu plata total', 'Cuánto tienes en mercancía y en plata, y lo que has puesto'],
+    ['63', 'Valor real del inventario', 'Lo que hay hoy en el local, producto por producto, a lo que pagaste'],
     ['51', 'Cuenta del mes', 'Ganancia real, gastos fijos y equilibrio'],
     ['52', 'Pendientes por anotar', 'Sueldos, arriendo y pagos que faltan en VectorPOS'],
     ['53', 'Mi inversión', 'Lo que has puesto de tu bolsillo'],

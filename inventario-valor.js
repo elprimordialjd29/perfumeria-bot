@@ -94,4 +94,11 @@ function textoInventarioValor(v, { max = 12 } = {}) {
   return l.join('\n');
 }
 
-module.exports = { valorarInventario, textoInventarioValor, ultimoCostoCompra, tipoDe };
+const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** «valor real del inventario», «cuánto vale el inventario / la mercancía», «inventario real». */
+function esPreguntaInventarioReal(texto) {
+  const t = sinTildes(texto);
+  return /\bvalor\s+(?:real\s+)?del?\s+(?:inventario|mercancia)\b|\bcuant[oa]\s+vale\s+(?:el|mi|todo\s+el)\s+inventario|\bcuanto\s+vale\s+(?:la|mi|toda\s+la)\s+mercancia|\binventario\s+real\b|\binventario\s+valorizado\b/.test(t);
+}
+
+module.exports = { esPreguntaInventarioReal, valorarInventario, textoInventarioValor, ultimoCostoCompra, tipoDe };

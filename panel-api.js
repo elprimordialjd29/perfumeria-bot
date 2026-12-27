@@ -42,7 +42,7 @@ const INFORMES = {
   '50': '¿Cómo voy?', '51': 'Cuenta del mes', '52': 'Pendientes por anotar', '53': 'Mi inversión',
   '54': 'Auditoría', '55': 'Auditoría completa', '56': 'Cuadre de inventario', '57': 'Pérdida por producto',
   '58': 'Descuadre por producto', '59': 'Pérdidas en los conteos', '60': 'Diccionario de Chu',
-  '61': 'Tickets de hoy (uno por uno)', '62': 'Tu plata total',
+  '61': 'Tickets de hoy (uno por uno)', '62': 'Tu plata total', '63': 'Valor real del inventario',
 };
 const GRAFICAS = ['tablero', 'ventas', 'comparativo', 'cajeros', 'pagos', 'horas', 'semana'];
 
@@ -306,9 +306,9 @@ function montar(app, { agente, estadisticas, graficas, notificar = async () => {
       _cuentasError = null;
       const cp = require('./cuenta-pos');
       // Las dos comparten una sola lectura; con copia guardada responde al instante y actualiza por detrás
-      _cuentasEnCurso = Promise.all([cp.cuentas({ rapido: true }), cp.pendientes({ rapido: true })])
-        .then(([c, p]) => ({ lista: c.lista, hoy: c.d.hoy, pendientes: p,
-          plata: require('./plata-total').armarPlataTotal({ lista: c.lista, productos: c.d.v.b.productos, h: c.d.v.h, hoy: c.d.hoy }) }))
+      _cuentasEnCurso = Promise.all([cp.cuentas({ rapido: true }), cp.pendientes({ rapido: true }), cp.inventarioReal({ rapido: true }).catch(() => null)])
+        .then(([c, p, inv]) => ({ lista: c.lista, hoy: c.d.hoy, pendientes: p,
+          plata: require('./plata-total').armarPlataTotal({ lista: c.lista, productos: c.d.v.b.productos, h: c.d.v.h, hoy: c.d.hoy, inventario: inv }) }))
         .catch(e => { _cuentasError = e.message; console.error('🌐 Panel cuentas:', e.message); return null; })
         .finally(() => { setTimeout(() => { _cuentasEnCurso = null; }, 1000); });
     }

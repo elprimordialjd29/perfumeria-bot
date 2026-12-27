@@ -93,7 +93,8 @@ async function inventarioReal(opciones = {}) {
 /** Toda tu plata en el negocio: lo puesto, lo que dejó y cómo está hoy (mercancía y plata). */
 async function plataTotal(opciones) {
   const { d, lista } = await cuentas(opciones);
-  return require('./plata-total').armarPlataTotal({ lista, productos: d.v.b.productos, h: d.v.h, hoy: d.hoy });
+  const inventario = await inventarioReal(opciones).catch(e => { console.warn(`⚠️ Plata total sin inventario real: ${e.message}`); return null; });
+  return require('./plata-total').armarPlataTotal({ lista, productos: d.v.b.productos, h: d.v.h, hoy: d.hoy, inventario });
 }
 
 async function pendientes(opciones) {

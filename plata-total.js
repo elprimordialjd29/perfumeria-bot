@@ -16,7 +16,7 @@ const r = (n) => Math.round(Number(n) || 0);
 const pesos = (n) => (n < 0 ? '−$' : '$') + Math.abs(r(n)).toLocaleString('es-CO');
 const conSigno = (n) => (n > 0 ? '+' : '') + pesos(n);
 
-function armarPlataTotal({ lista = [], productos = [], h = {}, hoy = '' }) {
+function armarPlataTotal({ lista = [], productos = [], h = {}, hoy = '', inventario = null }) {
   const meses = lista.filter((c) => c.ventas > 0 || c.resultadoReal || (c.deTuBolsillo || []).length);
   const suma = (f) => meses.reduce((t, c) => t + (Number(f(c)) || 0), 0);
   const bolsillo = totalBolsillo(meses);
@@ -24,13 +24,14 @@ function armarPlataTotal({ lista = [], productos = [], h = {}, hoy = '' }) {
   const ventas = r(suma((c) => c.ventas)), gastos = r(suma((c) => c.gastos?.total)), compras = r(h.valorCompras);
   const flujo = ventas - compras - gastos;
   const conValor = productos.filter((p) => p.hoy > 0 && p.costoUnidad > 0);
-  const mercancia = r(conValor.reduce((t, p) => t + p.hoy * p.costoUnidad, 0));
+  // Valor real del inventario (inventario-valor.js: saldo × última compra) si Chu lo tiene; si no, el del cuadre
+  const mercancia = inventario ? r(inventario.total) : r(conValor.reduce((t, p) => t + p.hoy * p.costoUnidad, 0));
   const plata = Math.max(0, flujo);
   const mesesDudosos = meses.filter((c) => c.costoSospechoso).map((c) => c.nombre || nombreMes(c.mes));
   return {
     desde: meses[0]?.mes || '', hoy,
     ventas, compras, gastos, flujo, plata, falto: Math.max(0, -flujo),
-    mercancia, productosConValor: conValor.length, total: mercancia + plata,
+    mercancia, productosConValor: inventario ? inventario.conSaldo : conValor.length, total: mercancia + plata,
     stockInicial, bolsillo, puesto: stockInicial + bolsillo.total,
     resultadoMeses: r(suma((c) => c.resultadoReal)),
     mesesDudosos, confiable: mesesDudosos.length === 0,

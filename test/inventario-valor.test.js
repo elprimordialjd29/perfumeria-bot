@@ -76,3 +76,16 @@ test('el texto para Telegram muestra el total, los tipos, lo más valioso y lo q
   assert.match(t, /BHARARA.*−20/);
   assert.match(t, /VectorPOS dice \$3\.808\.000/);
 });
+
+test('valor real del inventario en Telegram y en la web: frases, /comando, menú 63 y solo para el administrador', async () => {
+  const D = require('../diccionario');
+  for (const f of ['valor real del inventario', 'cuánto vale el inventario', 'cuánto vale la mercancía', 'valor del inventario', 'inventario real'])
+    assert.equal(D.rutaDirecta(f)?.id, 'inventario_real', f);
+  assert.equal(D.rutaDirecta('plata total')?.id, 'plata');
+  assert.equal(D.rutaDirecta('cuadre de inventario')?.id ?? 'cuadre', 'cuadre');
+  assert.equal(D.MENU['63'], 'inventario_real');
+  assert.ok(D.COMANDOS.some(c => c.command === 'mercancia' && c.id === 'inventario_real'));
+  assert.ok(require('../menu-botones').SECCIONES.find(s => s.id === 'cuentas').opciones.some(([n]) => n === '63'));
+  assert.match(D.textoMenu ? D.textoMenu(true) : '', /63/);
+  assert.match(await D.ejecutar({ id: 'inventario_real', arg: '' }, { esAdmin: false }), /⛔/);
+});
