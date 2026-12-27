@@ -155,4 +155,28 @@ function bloquesTicketsCaja(tickets) {
   });
 }
 
-module.exports = { bloquesTicketsCaja, textoAvisoTicket, leerFacturas, leerLineas, armarTickets, textoTicket, textoTickets, ticketsNuevos, horaBonita, esPreguntaTickets, diaDePregunta };
+/** Ventas por vendedor desde los tickets (sirve con la caja abierta, cuando VectorPOS aún no reparte por cajero). */
+function porVendedor(tickets) {
+  const m = new Map();
+  for (const t of tickets || []) {
+    if (t.anulada) continue;
+    const nombre = nombrePropio(String(t.vendedor || 'Sin nombre').trim());
+    const x = m.get(nombre) || { cajero: nombre, tickets: 0, total: 0 };
+    x.tickets += 1; x.total += t.total || 0;
+    m.set(nombre, x);
+  }
+  return [...m.values()].sort((a, b) => b.total - a.total);
+}
+
+/** Ventas por hora desde los tickets: [{ hora, total }] en orden. */
+function porHora(tickets) {
+  const m = new Map();
+  for (const t of tickets || []) {
+    const h = parseInt(String(t.hora || '').split(':')[0], 10);
+    if (t.anulada || Number.isNaN(h)) continue;
+    m.set(h, (m.get(h) || 0) + (t.total || 0));
+  }
+  return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([hora, total]) => ({ hora, total }));
+}
+
+module.exports = { porVendedor, porHora, bloquesTicketsCaja, textoAvisoTicket, leerFacturas, leerLineas, armarTickets, textoTicket, textoTickets, ticketsNuevos, horaBonita, esPreguntaTickets, diaDePregunta };

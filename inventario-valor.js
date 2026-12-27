@@ -8,6 +8,8 @@
 // ════════════════════════════════════════════════════════════
 const r = (n) => Math.round(Number(n) || 0);
 const pesos = (n) => (n < 0 ? '−$' : '$') + Math.abs(r(n)).toLocaleString('es-CO');
+// Costo por unidad: con un decimal si es menor de $100 (el alcohol cuesta $12,5 el ml y redondeado no cuadra)
+const costoU = (n) => (Math.abs(n) < 100 && Math.round(n) !== n ? '$' + (Math.round(n * 10) / 10).toLocaleString('es-CO') : pesos(n));
 const cant = (n) => (Math.round(n * 10) / 10).toLocaleString('es-CO');
 const numeroCO = (s) => {
   s = String(s ?? '').trim();
@@ -81,7 +83,7 @@ function textoInventarioValor(v, { max = 12 } = {}) {
     ...v.porTipo.map((x) => `   • ${x.tipo}: ${pesos(x.valor)} _(${x.productos})_`),
     '',
     '💎 *Lo que más vale*',
-    ...v.masValiosos.slice(0, 10).map((p, i) => `${i + 1}. ${p.nombre}: ${cant(p.saldo)} ${p.unidad} × ${pesos(p.costo)} = *${pesos(p.valor)}*${p.fuente === 'catalogo' ? ' _(costo del catálogo)_' : ''}`),
+    ...v.masValiosos.slice(0, 10).map((p, i) => `${i + 1}. ${p.nombre}: ${cant(p.saldo)} ${p.unidad} × ${costoU(p.costo)} = *${pesos(p.valor)}*${p.fuente === 'catalogo' ? ' _(costo del catálogo)_' : ''}`),
   ];
   if (v.costoNoCuadra.length) {
     l.push('', `⚠️ *Costo del catálogo que no cuadra con lo que pagas* (${v.costoNoCuadra.length})`);

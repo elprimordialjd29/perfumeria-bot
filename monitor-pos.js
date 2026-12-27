@@ -807,13 +807,20 @@ function generarMensajeMeta(datos) {
 
   let emoji = pct >= 80 ? '🟢' : pct >= 50 ? '🟡' : pct >= 25 ? '🟠' : '🔴';
 
-  // Ranking cajeros
+  // Ranking cajeros: VectorPOS reparte por cajero al cerrar la caja, así que el % va sobre lo ya repartido
   const medallas = ['🥇', '🥈', '🥉'];
+  const baseCajeros = cajerosMes.reduce((t, c) => t + c.total, 0);
   const rankingCajeros = cajerosMes.map((c, i) => {
     const m = medallas[i] || `${i + 1}.`;
-    const pctMes = totalMes > 0 ? ((c.total / totalMes) * 100).toFixed(0) : 0;
+    const pctMes = baseCajeros > 0 ? ((c.total / baseCajeros) * 100).toFixed(0) : 0;
     return `${m} *${c.cajero}*\n   💰 $${c.total.toLocaleString('es-CO')} (${pctMes}%) | 🎫 ${c.tickets} tickets`;
   }).join('\n\n');
+  // Promedio de los días ya cerrados: el día de hoy va a medias y bajaría el promedio
+  const abierto = hoy.enVivo && diasTranscurridos > 1;
+  const promedioCerrado = abierto ? (totalMes - hoy.total) / (diasTranscurridos - 1) : promedioAlcanzado;
+  const sinRepartir = Math.max(0, totalMes - baseCajeros);
+  const notaCajeros = cajerosMes.length && sinRepartir > 0 && hoy.enVivo
+    ? `\n_Los ${'$' + sinRepartir.toLocaleString('es-CO')} de hoy se reparten por cajero al cerrar la caja._` : '';
 
   return `${emoji} *VENTAS VECTORPOS - ${hoy.fecha}*
 
@@ -822,12 +829,12 @@ function generarMensajeMeta(datos) {
 📊 *Mes (${diasTranscurridos} días):*
 ${barra} ${porcentajeMeta}%
 💰 $${totalMes.toLocaleString('es-CO')} / $${meta.toLocaleString('es-CO')}
-📉 Promedio/día: $${Math.round(promedioAlcanzado).toLocaleString('es-CO')}
+📉 Promedio/día: $${Math.round(promedioCerrado).toLocaleString('es-CO')}${abierto ? ` (${diasTranscurridos - 1} días cerrados)` : ''}
 🎯 Meta/día necesaria: $${Math.round(promedioNecesario).toLocaleString('es-CO')}
 ⏳ Faltan: $${faltan.toLocaleString('es-CO')} en ${diasRestantes} días
 
 👥 *RANKING CAJEROS DEL MES:*
-${rankingCajeros || '(sin datos)'}
+${rankingCajeros || '(sin datos)'}${notaCajeros}
 
 ─────────────────
 🤖 _Asistente de Chu Vanegas_`;

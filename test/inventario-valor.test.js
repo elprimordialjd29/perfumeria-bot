@@ -89,3 +89,9 @@ test('valor real del inventario en Telegram y en la web: frases, /comando, menú
   assert.match(D.textoMenu ? D.textoMenu(true) : '', /63/);
   assert.match(await D.ejecutar({ id: 'inventario_real', arg: '' }, { esAdmin: false }), /⛔/);
 });
+
+test('costos de menos de $100 por unidad se muestran con decimal para que la cuenta cuadre a la vista', () => {
+  const inv = [{ nombre: 'ALCOHOL', codigo: '9', saldo: 29424, medida: 'Unidad', categoria: 'OTROS', costoUnidad: 12.5 }];
+  const t = textoInventarioValor(valorarInventario({ inventario: inv, movimientos: [] }));
+  assert.match(t, /ALCOHOL: 29\.424 \S+ × \$12,5 = \*\$367\.800\*/);
+});

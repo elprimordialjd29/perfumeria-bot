@@ -1156,7 +1156,9 @@ async function reporteGeneral() {
     const faltaMeta  = Math.max(0, meta - totalMes);
     const pctMeta    = ((totalMes / meta) * 100).toFixed(1);
     // Misma «meta de hoy» que el panel: lo que faltaba al cierre de ayer ÷ días que quedan (contando hoy)
-    const { porDia: promNecesario, diasQuedan } = await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: Math.round(faltaMeta / diasRestantes), diasQuedan: diasRestantes });
+    const { diasQuedan } = await require('./metricas').metaDeHoy(require('./estadisticas'), { necesario: Math.round(faltaMeta / diasRestantes), diasQuedan: diasRestantes });
+    // Igual que «Ventas del mes» y «Ventas de hoy»: lo que falta (ya con lo vendido hoy) ÷ días que quedan contando hoy
+    const promNecesario = Math.round(faltaMeta / Math.max(1, diasQuedan || diasRestantes));
     const barra  = Math.min(Math.round(Number(pctMeta) / 10), 10);
     const progreso = '🟩'.repeat(barra) + '⬜'.repeat(10 - barra);
 
@@ -1410,18 +1412,22 @@ async function reporteRango(desde, hasta, titulo) {
     msg += `_${desde} → ${hasta}${desde === hoyStr || hasta === hoyStr ? ` · leído a las ${horaLectura}` : ''}_\n\n`;
     msg += `💰 *Total: $${fp2(total)}*\n`;
     if (totalDescFacturas > 0) msg += `🏷️ Descuentos aplicados: $${fp2(totalDescFacturas)}\n`;
+    // Con la caja de hoy abierta, VectorPOS aún no reparte lo de hoy en tickets, medios de pago ni cajeros
+    const caja = require('./metricas').cajaAbiertaEnRango({ total, totalDeCajeros, ticketsDeCajeros, ventas, hoy: hoyStr, desde, hasta });
+    const hoyAbierto = caja.abierta;
     if (tickets > 0) {
-      msg += `🎫 Tickets: ${tickets}\n`;
-      msg += `💵 Promedio ticket: $${fp2(total / tickets)}\n`;
+      msg += `🎫 Tickets: ${tickets}${hoyAbierto ? ' _(sin los de hoy)_' : ''}\n`;
+      msg += `💵 Promedio ticket: $${fp2(ticketsDeCajeros > 0 ? caja.promedioTicket : total / tickets)}\n`;
     }
     if (efectivo > 0) msg += `💵 Efectivo: $${fp2(efectivo)}\n`;
     if (banco > 0)    msg += `🏦 Transferencia: $${fp2(banco)}\n`;
     if (nequi > 0)    msg += `📱 Nequi: $${fp2(nequi)}\n`;
+    if (hoyAbierto) msg += `⏳ Hoy, caja abierta: $${fp2(caja.hoy)} _(se reparte por medio de pago y cajero al cerrar)_\n`;
 
     if (cajeros.length > 0 && totalDeCajeros > 0) {
       msg += `\n👥 *RANKING CAJEROS:*\n`;
       cajeros.forEach((c, i) => {
-        const pct = total > 0 ? ((c.total / total) * 100).toFixed(0) : 0;
+        const pct = caja.base > 0 ? ((c.total / caja.base) * 100).toFixed(0) : 0;
         msg += `${medallas[i] || `${i + 1}.`} *${c.cajero}*: $${fp2(c.total)} (${pct}%) | ${c.tickets} tickets\n`;
       });
     }
@@ -1539,6 +1545,11 @@ async function reporteRankingPOS(desde, hasta, titulo) {
         }
       }
     }
+    // ¿La caja de hoy sigue abierta? (VectorPOS solo trae la fila de hoy al cerrarla)
+    const hoyR = monitor.fechaHoy();
+    const hoyAbiertoR = desde < hoyR && hasta === hoyR
+      ? !(await monitor.extraerVentasGenerales(page, hoyR, hoyR).catch(() => [])).some(v => v.totalVentas > 0)
+      : false;
 
     await browser.close();
     browser = null;
@@ -1569,7 +1580,11 @@ async function reporteRankingPOS(desde, hasta, titulo) {
     });
 
     msg += `💵 *Total: $${totalGeneral.toLocaleString('es-CO')}*\n`;
-    msg += bloquesMeta(totalGeneral, desde, hasta, await metaSiEsHoy(desde, hasta));
+    // Los cajeros de hoy aparecen al cerrar la caja: si hoy aún no está, la meta se compara hasta ayer
+    const sinHoy = hoyAbiertoR && !porDia.some(d => d.fecha === hoyR && d.cajeros.some(c => c.total > 0));
+    const hastaMeta = sinHoy ? new Date(new Date(hoyR + 'T12:00:00') - 86400000).toISOString().slice(0, 10) : hasta;
+    msg += bloquesMeta(totalGeneral, desde, hastaMeta, await metaSiEsHoy(desde, hastaMeta));
+    if (sinHoy) msg += `_Meta medida hasta ayer: las ventas de hoy se reparten por cajero al cerrar la caja._\n`;
     msg += `─────────────────\n🤖 _Asistente de Chu Vanegas_`;
     return msg;
   } catch (e) {
@@ -2316,17 +2331,22 @@ async function reporteQuienTrabajo() {
     const hoy = monitor.fechaHoy();
     const { browser, page } = await monitor.crearSesionPOS();
     const cajeros = await monitor.extraerVentasCajero(page, hoy, hoy);
+    let activos = cajeros.filter(c => c.tickets > 0);
+    let deTickets = false;
+    // Caja abierta: VectorPOS reparte por cajero al cerrarla; mientras tanto se ve en los tickets
+    if (!activos.length) {
+      activos = require('./tickets').porVendedor(await monitor.extraerTickets(page, hoy, hoy).catch(() => []));
+      deTickets = activos.length > 0;
+    }
     await browser.close();
 
-    const activos = cajeros.filter(c => c.tickets > 0);
-
     if (!activos.length) {
-      return `👥 *¿QUIÉN TRABAJÓ HOY? — ${hoy}*\n\nNo hay cajeros con ventas registradas hoy.`;
+      return `👥 *¿QUIÉN TRABAJÓ HOY? — ${hoy}*\n\nTodavía no hay ventas hoy.`;
     }
 
     const medallas = ['🥇', '🥈', '🥉'];
     let msg = `👥 *¿QUIÉN TRABAJÓ HOY? — ${hoy}*\n\n`;
-    msg += `_${activos.length} cajero${activos.length > 1 ? 's' : ''} activo${activos.length > 1 ? 's' : ''} hoy_\n\n`;
+    msg += `_${activos.length} cajero${activos.length > 1 ? 's' : ''} activo${activos.length > 1 ? 's' : ''} hoy${deTickets ? ' · según los tickets (caja abierta)' : ''}_\n\n`;
 
     activos.forEach((c, i) => {
       msg += `${medallas[i] || `${i + 1}.`} *${c.cajero}*\n`;
@@ -2636,11 +2656,17 @@ async function reporteCierresCaja(desde, hasta, filtroCajero = '') {
 async function reporteVentasPorHora(desde, hasta, titulo) {
   try {
     const { browser, page } = await monitor.crearSesionPOS();
-    const porHora = await monitor.extraerVentasPorHora(page, desde, hasta);
+    let porHora = await monitor.extraerVentasPorHora(page, desde, hasta);
+    let deTickets = false;
+    // Hoy con la caja abierta el informe por hora sale vacío: se arma con la hora de cada ticket
+    if (!porHora.some(h => h.total > 0) && desde === hasta && desde === monitor.fechaHoy()) {
+      porHora = require('./tickets').porHora(await monitor.extraerTickets(page, desde, hasta).catch(() => []));
+      deTickets = porHora.length > 0;
+    }
     await browser.close();
 
     const activas = porHora.filter(h => h.total > 0);
-    if (!activas.length) return `⏰ Sin ventas por hora para ${titulo}.`;
+    if (!activas.length) return `⏰ Todavía no hay ventas por hora para ${titulo}.`;
 
     const pico = activas.reduce((max, h) => h.total > max.total ? h : max, activas[0]);
     const total = activas.reduce((s, h) => s + h.total, 0);
@@ -2656,6 +2682,7 @@ async function reporteVentasPorHora(desde, hasta, titulo) {
     });
 
     msg += `\n💰 Total: $${total.toLocaleString('es-CO')}`;
+    if (deTickets) msg += `\n_Según la hora de cada ticket (la caja sigue abierta)._`;
     msg += `\n─────────────────\n🤖 _Asistente de Chu Vanegas_`;
     return msg;
   } catch (e) {
@@ -2963,7 +2990,8 @@ async function reporteVentasVsInventario() {
       .filter(i => i.urgencia !== 'ok')
       .sort((a, b) => (ORDENES2[a.urgencia] ?? 9) - (ORDENES2[b.urgencia] ?? 9));
 
-    // Construir líneas individuales
+    // Construir líneas individuales: primero lo que más plata movió (gramos y unidades no se comparan entre sí)
+    items.sort((a, b) => (b.valorMes || 0) - (a.valorMes || 0) || (b.vendidoMes || 0) - (a.vendidoMes || 0));
     const lineas = [];
     items.forEach(item => {
       const tasa = item.vendidoMes > 0 ? item.vendidoMes / diasTransc2 : 0;
@@ -2985,7 +3013,7 @@ async function reporteVentasVsInventario() {
       bloque += `\n`;
       if (item.stock !== null) {
         bloque += `   ${nivelStock} Stock: ${pz(item.stock)} ${u}${velLabel}`;
-        if (item.costoUnidad > 0) bloque += ` | 💵 $${pz(item.costoUnidad)}/${u}`;
+        if (item.costoUnidad > 0) bloque += ` | 💵 $${item.costoUnidad < 100 && Math.round(item.costoUnidad) !== item.costoUnidad ? (Math.round(item.costoUnidad * 10) / 10).toLocaleString('es-CO') : pz(item.costoUnidad)}/${u}`;
         if (item.costoTotal  > 0) bloque += ` | Valor: $${pz(item.costoTotal)}`;
         bloque += `\n`;
       }
@@ -2996,7 +3024,8 @@ async function reporteVentasVsInventario() {
     let seccionCritica = '';
     if (criticos2.length > 0) {
       const iconUrg2 = { agotado: '🚨', critico: '⚡', alerta: '🔴' };
-      seccionCritica += `\n⚠️ *ATENCIÓN — ${criticos2.length} producto(s) se agotan pronto:*\n`;
+      const agotados2 = criticos2.filter(i => i.urgencia === 'agotado').length;
+      seccionCritica += `\n⚠️ *ATENCIÓN — ${agotados2 === criticos2.length ? `${agotados2} producto(s) agotado(s)` : agotados2 ? `${agotados2} agotado(s) y ${criticos2.length - agotados2} por agotarse` : `${criticos2.length} producto(s) se agotan pronto`}:*\n`;
       criticos2.forEach(i => {
         const ico = iconUrg2[i.urgencia] || '🔴';
         const d   = i.diasParaAgotarse;

@@ -236,7 +236,7 @@ async function briefing({ esperar = false, alInstante = false } = {}) {
     faltaHoy: Math.max(0, Math.round(metaHoy - m.totalHoy)),
     pctHoy: metaHoy ? Math.round(m.totalHoy / metaHoy * 100) : 0,
     totalMes: m.totalMes, metaMensual: m.metaMensual, pctMes: m.pctMeta,
-    faltaMes: Math.round(faltaMes), necesarioDia: m.necesarioPorDia ?? metaHoy,
+    faltaMes: Math.round(faltaMes), necesarioDia: Math.round(faltaMes / diasQuedan),
     deberiaIr: Math.round(m.diaActual / m.diasMes * 100),
     proyeccion: Math.round(m.proyeccion), alcanza: m.proyeccion >= m.metaMensual,
   };

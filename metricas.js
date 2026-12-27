@@ -57,8 +57,9 @@ function calcularMetricas({ hoy, serie, cajeros, horas, metaMensual, generado, d
   // No cambia durante el día y se recalcula sola cada día después del cierre.
   const diasQuedan = Math.max(1, diasMes - diaActual + 1);
   const faltabaAlCierre = Math.max(0, metaMensual - cerrado);
-  // Ritmo: lo que falta del mes repartido entre los días que quedan («necesitas X por día»)
-  const necesarioPorDia = Math.round(faltabaAlCierre / diasQuedan);
+  // Ritmo: lo que falta del mes (ya con lo vendido hoy) repartido entre los días que quedan contando hoy.
+  // Es la misma cuenta de «Ventas de hoy», «Ventas del mes», el reporte general y «¿Cómo voy?».
+  const necesarioPorDia = Math.round(Math.max(0, metaMensual - totalMes) / diasQuedan);
   // Meta de hoy ACUMULATIVA: la meta de cada día hasta hoy, menos lo vendido hasta ayer.
   // Lo que no se vendió un día se suma completo al siguiente; lo que se vendió de más, se descuenta.
   const metaHoy = Math.max(0, Math.min(faltabaAlCierre, Math.round(metaDiaria * diaActual - cerrado)));
@@ -204,4 +205,19 @@ function textoMetaCorta(d, total) {
   return t;
 }
 
-module.exports = { detalleMetaHoy, textoMetaHoy, textoMetaCorta, metaDelDia, ponerHoyEnVivo, calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };
+/**
+ * Rango que llega hasta hoy con la caja de hoy abierta: VectorPOS aún no reparte lo de hoy por cajero, medio
+ * de pago ni tickets. Devuelve lo de hoy aparte y el promedio por ticket con lo ya repartido.
+ */
+function cajaAbiertaEnRango({ total, totalDeCajeros, ticketsDeCajeros, ventas = [], hoy, desde, hasta }) {
+  const repartido = ticketsDeCajeros > 0 && totalDeCajeros > 0;
+  const hoyCerrado = ventas.some((v) => v.fecha === hoy && v.totalVentas > 0);
+  const abierta = repartido && desde < hoy && hasta >= hoy && !hoyCerrado && total > totalDeCajeros;
+  const base = repartido ? totalDeCajeros : total;
+  return {
+    abierta, hoy: abierta ? Math.round(total - totalDeCajeros) : 0, base,
+    promedioTicket: ticketsDeCajeros > 0 ? Math.round(base / ticketsDeCajeros) : 0,
+  };
+}
+
+module.exports = { cajaAbiertaEnRango, detalleMetaHoy, textoMetaHoy, textoMetaCorta, metaDelDia, ponerHoyEnVivo, calcularMetricas, sumarDias, diasEnMes, MESES, metaDeHoy };
