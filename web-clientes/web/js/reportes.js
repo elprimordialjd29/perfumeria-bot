@@ -2,7 +2,7 @@
 // Rápida: muestra al instante lo último que se vio (guardado en este equipo y en el bot)
 // y actualiza por detrás. Las gráficas se dibujan aquí mismo, en modo oscuro.
 import { pedirBot, informeBonito, haceCuanto } from './chu-api.js';
-import { ventasPorDia, acumulado, barrasHorizontales, horasPico, diasSemana, pesos } from './graficas.js';
+import { ventasPorDia, acumulado, barrasHorizontales, horasPico, diasSemana, pesos, animarCifras } from './graficas.js';
 import { montarChu } from './chu.js';
 import { montarPeriodo } from './periodo.js';
 import { montarDecisiones } from './decisiones.js';
@@ -167,6 +167,7 @@ export async function vistaReportes(h, avisar) {
 
   // ── Cifras y gráficas ──
   const horaBogota = (f) => (f ? new Date(f).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit', hour12: true }) : '—');
+  let yaAnimado = false;
   function pintar(m) {
     // Meta de hoy acumulativa (la calcula metricas.js): lo que no se vendió antes se suma a hoy. Fija durante el día.
     const necesario = m.metaHoy ?? Math.max(0, (m.metaMensual - (m.totalMes - m.totalHoy)) / Math.max(1, m.diasMes - m.diaActual + 1));
@@ -195,6 +196,12 @@ export async function vistaReportes(h, avisar) {
       tileAnio,
     );
     compararAnio(m, tileAnio);
+    if (!yaAnimado) { // solo la primera vez: las cifras cuentan y las tarjetas entran
+      yaAnimado = true;
+      kpis.classList.add('animar');
+      animarCifras(kpis);
+      setTimeout(() => kpis.classList.remove('animar'), 1500);
+    }
 
     ultimo = m;
     for (const fig of [...graficasResumen.children, ...graficasVentas.children]) {

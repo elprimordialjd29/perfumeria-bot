@@ -279,3 +279,29 @@
 .vc-total { display: flex; justify-content: space-between; align-items: baseline; padding: .85rem .9rem; border-radius: 12px; border: 1px solid #BF9724; background: var(--acento-suave); }
 .vc-total span { font-weight: 600; }
 .vc-total strong { font-family: var(--display); font-size: 1.5rem; color: var(--acento); }
+
+/* ── Movimiento (solo Reportes, Cuentas y Cuadre): barras que crecen, líneas que se dibujan, tarjetas que entran ── */
+@media (prefers-reduced-motion: no-preference) {
+  .svg-grafica .anim-barra { transform-box: fill-box; transform-origin: 50% 100%; animation: crecer-v .7s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: var(--d, 0ms); }
+  .svg-grafica .anim-barra-abajo { transform-box: fill-box; transform-origin: 50% 0; animation: crecer-v .7s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: var(--d, 0ms); }
+  .svg-grafica .anim-barra-h { transform-box: fill-box; transform-origin: 0 50%; animation: crecer-h .7s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: var(--d, 0ms); }
+  .svg-grafica .anim-linea { stroke-dasharray: 1; stroke-dashoffset: 1; animation: dibujar-linea 1.1s cubic-bezier(.4, 0, .2, 1) .1s forwards; }
+  .svg-grafica .anim-punto { transform-box: fill-box; transform-origin: center; animation: aparecer-punto .35s cubic-bezier(.3, 1.6, .5, 1) 1.1s backwards; }
+  .svg-grafica .anim-valor { animation: aparecer-valor .45s ease-out backwards; animation-delay: calc(var(--d, 0ms) + 350ms); }
+  .reportes .kpis.animar > .kpi, .reportes .animar .kpi, .reportes .animar .plata-heroe, .reportes .grafica, .reportes .tarjeta-informe { animation: entrar-tarjeta .5s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .reportes .kpis > :nth-child(2), .reportes .graficas > :nth-child(2), .reportes .tarjetas-informe > :nth-child(2) { animation-delay: 60ms; }
+  .reportes .kpis > :nth-child(3), .reportes .graficas > :nth-child(3), .reportes .tarjetas-informe > :nth-child(3) { animation-delay: 120ms; }
+  .reportes .kpis > :nth-child(4), .reportes .graficas > :nth-child(4), .reportes .tarjetas-informe > :nth-child(4) { animation-delay: 180ms; }
+  .reportes .kpis > :nth-child(n+5), .reportes .graficas > :nth-child(n+5), .reportes .tarjetas-informe > :nth-child(n+5) { animation-delay: 240ms; }
+  .reportes .animar .reparto-parte { transform-origin: 0 50%; animation: crecer-h .9s cubic-bezier(.2, .8, .2, 1) .2s backwards; }
+  .reportes .animar .barra-meta span { transform-origin: 0 50%; animation: crecer-h 1s cubic-bezier(.2, .8, .2, 1) .15s backwards; }
+  .reportes .tarjeta-informe { transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease; }
+  .reportes .tarjeta-informe:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0, 0, 0, .35), 0 0 0 1px rgba(255, 222, 89, .18); }
+}
+@keyframes crecer-v { from { transform: scaleY(0); } }
+@keyframes crecer-h { from { transform: scaleX(0); } }
+@keyframes dibujar-linea { to { stroke-dashoffset: 0; } }
+@keyframes aparecer-punto { from { transform: scale(0); } }
+@keyframes aparecer-valor { from { opacity: 0; } }
+@keyframes entrar-tarjeta { from { opacity: 0; transform: translateY(10px); } }
+.reportes .kpi-valor, .reportes .plata-cifra { font-variant-numeric: tabular-nums; }

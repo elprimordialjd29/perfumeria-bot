@@ -163,6 +163,16 @@ function textoDiccionario() {
 
 const SOLO_ADMIN = new Set(['plata', 'inventario_real', 'tickets', 'cuenta', 'pendientes', 'inversion', 'auditoria', 'auditoria_completa', 'cuadre', 'perdida', 'descuadre', 'perdidas_conteos', 'conteo_estado']);
 
+/** Texto + gráfica en un paquete (Telegram y web). Si la gráfica falla, va solo el texto. */
+async function conGrafica(texto, dibujar, caption = '') {
+  try {
+    return { tipo: 'paquete', texto, fotos: [{ buffer: await dibujar(), caption }] };
+  } catch (e) {
+    console.warn('⚠️ No pude dibujar la gráfica:', e.message);
+    return texto;
+  }
+}
+
 /** Responde una función del diccionario. texto: la pregunta original (para el mes de la cuenta). */
 async function ejecutar({ id, arg }, { esAdmin = false, texto = '' } = {}) {
   if (SOLO_ADMIN.has(id) && !esAdmin) return '⛔ Eso solo lo ve el administrador.';
@@ -184,8 +194,14 @@ async function ejecutar({ id, arg }, { esAdmin = false, texto = '' } = {}) {
         return await require('./cuenta-pos').paqueteCuenta(mes);
       }
       case 'pendientes': return await require('./cuenta-pos').textoPendientes();
-      case 'plata': return require('./plata-total').textoPlataTotal(await require('./cuenta-pos').plataTotal());
-      case 'inventario_real': return require('./inventario-valor').textoInventarioValor(await require('./cuenta-pos').inventarioReal());
+      case 'plata': {
+        const p = await require('./cuenta-pos').plataTotal();
+        return conGrafica(require('./plata-total').textoPlataTotal(p), () => require('./graficas').dibujarPlata(p));
+      }
+      case 'inventario_real': {
+        const v = await require('./cuenta-pos').inventarioReal();
+        return conGrafica(require('./inventario-valor').textoInventarioValor(v), () => require('./graficas').dibujarInventario(v));
+      }
       case 'inversion': return await require('./inversion').atender('mi inversión', { hoy: hoy(), sueldosPagados: () => require('./cuenta-pos').sueldosPagados() });
       case 'auditoria': case 'auditoria_completa': return await require('./auditoria-pos').auditarAhora({ completa: id === 'auditoria_completa' });
       case 'cuadre': {

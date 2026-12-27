@@ -1,7 +1,7 @@
 // Pestaña «Cuentas»: cuenta del mes, lo que falta por arreglar y el cuadre de inventario.
 // Todo sale de VectorPOS a través de Chu (la primera lectura tarda ~2 minutos).
 import { pedirBot, haceCuanto } from './chu-api.js';
-import { resultadoMeses } from './graficas.js';
+import { resultadoMeses, cascadaPlata, animarCifras } from './graficas.js';
 import { descargar } from './excel.js';
 import { seccionInventario } from './cuadre.js';
 
@@ -56,7 +56,10 @@ export function vistaCuentas(h, avisar) {
     try {
       const d = await cargarCuentas(h, cuerpo);
       sub.replaceChildren(SUB + (d.edadSeg > 60 ? ` · leído ${haceCuanto(d.edadSeg)}` : '') + (d.actualizando ? ' · actualizando…' : ''));
-      cuerpo.replaceChildren(actual === 'plata' ? seccionPlata(h, d) : actual === 'mes' ? seccionMes(h, d, cuerpo) : seccionFalta(h, d));
+      cuerpo.replaceChildren(actual === 'plata' ? seccionPlata(h, d, cuerpo) : actual === 'mes' ? seccionMes(h, d, cuerpo) : seccionFalta(h, d));
+      cuerpo.classList.add('animar');
+      animarCifras(cuerpo);
+      setTimeout(() => cuerpo.classList.remove('animar'), 1500);
     } catch (e) {
       cuerpo.replaceChildren(h('p', { class: 'error', role: 'alert' }, e.message), h('button', { class: 'secundario chico', type: 'button', onclick: () => mostrar() }, 'Reintentar'));
     }
@@ -123,7 +126,7 @@ function seccionMes(h, d, cont) {
 }
 
 // Tu plata: todo lo que hay en la perfumería hoy (mercancía + plata), con lo que entró y salió (ver plata-total.js de Chu)
-export function seccionPlata(h, d) {
+export function seccionPlata(h, d, cont) {
   const p = d.plata;
   if (!p || p.compras == null) return h('p', { class: 'grafica-nota' }, 'Chu todavía no tiene esta cuenta. Intenta de nuevo en un minuto.');
   const base = Math.max(1, p.mercancia + p.plata);
@@ -146,6 +149,7 @@ export function seccionPlata(h, d) {
       kpi(h, 'Salió en gastos', pesos(p.gastos), 'nómina, arriendo y otros'),
       kpi(h, 'Tu inversión anotada', pesos(p.puesto), 'mercancía inicial + tu bolsillo')),
     h('h2', { class: 'subtitulo' }, 'Cómo se movió la plata'),
+    h('figure', { class: 'grafica' }, h('div', { class: 'grafica-lienzo' }, cascadaPlata(p, ancho(cont)))),
     h('div', { class: 'filas' },
       fila(h, 'Entró por ventas', pesos(p.ventas)),
       fila(h, 'Salió en compras de mercancía', pesos(-p.compras)),

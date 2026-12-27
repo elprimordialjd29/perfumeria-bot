@@ -3,6 +3,7 @@ FROM node:20-slim
 RUN apt-get update && apt-get install -y \
     chromium \
     fonts-liberation \
+    fonts-inter \
     libgbm1 \
     libnss3 \
     libatk-bridge2.0-0 \
