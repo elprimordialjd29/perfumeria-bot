@@ -27,8 +27,8 @@ async function cargarCuentas(h, cuerpo, intento = 0) {
 }
 
 export function vistaCuentas(h, avisar) {
-  const secciones = [['mes', 'Cuenta del mes'], ['falta', 'Lo que falta'], ['inventario', 'Inventario']];
-  let actual = sessionStorage.getItem('cuentas-seccion') || 'mes';
+  const secciones = [['plata', 'Tu plata'], ['mes', 'Cuenta del mes'], ['falta', 'Lo que falta'], ['inventario', 'Inventario']];
+  let actual = sessionStorage.getItem('cuentas-seccion') || 'plata';
   const cuerpo = h('div', { class: 'panel-seccion', role: 'tabpanel' });
   const SUB = 'Lo que vendes, lo que gastas y lo que falta por arreglar · VectorPOS';
   const sub = h('p', { class: 'estado-datos' }, SUB);
@@ -56,7 +56,7 @@ export function vistaCuentas(h, avisar) {
     try {
       const d = await cargarCuentas(h, cuerpo);
       sub.replaceChildren(SUB + (d.edadSeg > 60 ? ` · leído ${haceCuanto(d.edadSeg)}` : '') + (d.actualizando ? ' · actualizando…' : ''));
-      cuerpo.replaceChildren(actual === 'mes' ? seccionMes(h, d, cuerpo) : seccionFalta(h, d));
+      cuerpo.replaceChildren(actual === 'plata' ? seccionPlata(h, d) : actual === 'mes' ? seccionMes(h, d, cuerpo) : seccionFalta(h, d));
     } catch (e) {
       cuerpo.replaceChildren(h('p', { class: 'error', role: 'alert' }, e.message), h('button', { class: 'secundario chico', type: 'button', onclick: () => mostrar() }, 'Reintentar'));
     }
@@ -120,6 +120,47 @@ function seccionMes(h, d, cont) {
     h('figure', { class: 'grafica' }, h('figcaption', { class: 'grafica-titulo' }, 'Lo que quedó cada mes'),
       h('div', { class: 'grafica-lienzo' }, resultadoMeses(meses, ancho(cont))),
       h('p', { class: 'grafica-nota' }, 'Azul: quedó plata. Rojo: se perdió. Ya descuenta faltantes de inventario y pagos fijos sin anotar.')));
+}
+
+// Tu plata: todo lo tuyo desde que abriste, repartido en mercancía y plata (ver plata-total.js de Chu)
+export function seccionPlata(h, d) {
+  const p = d.plata;
+  if (!p) return h('p', { class: 'grafica-nota' }, 'Chu todavía no tiene esta cuenta. Actualiza Chu e intenta de nuevo.');
+  const pct = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${String(Math.abs(n)).replace('.', ',')}%`;
+  const base = Math.max(1, p.mercancia + Math.max(0, p.plata));
+  const parte = (clase, valor, nombre) => h('div', { class: `reparto-parte ${clase}`, style: `flex-grow:${Math.max(0, valor) / base}`, title: `${nombre}: ${pesos(valor)}` });
+  return h('div', { class: 'panel-seccion plata-total' },
+    h('div', { class: 'plata-heroe' },
+      h('span', { class: 'kpi-titulo' }, 'Total que tienes'),
+      h('span', { class: 'plata-cifra' }, pesos(p.total)),
+      h('span', { class: 'kpi-detalle' }, `desde ${nombreMes(p.desde || d.hoy.slice(0, 7))} · con las cifras de VectorPOS`),
+      h('div', { class: 'reparto', role: 'img', 'aria-label': `Mercancía ${pesos(p.mercancia)}, plata ${pesos(p.plata)}` },
+        parte('mercancia', p.mercancia, 'Mercancía'), p.plata > 0 ? parte('plata', p.plata, 'Plata') : null),
+      h('div', { class: 'reparto-leyenda' },
+        h('span', {}, h('i', { class: 'muestra mercancia' }), `Mercancía ${pesos(p.mercancia)}`),
+        h('span', {}, h('i', { class: 'muestra plata' }), `Plata ${pesos(p.plata)}`))),
+    h('div', { class: 'kpis' },
+      kpi(h, 'En mercancía', pesos(p.mercancia), `al costo · ${p.productosConValor} productos`),
+      kpi(h, 'En plata', pesos(p.plata), 'caja, banco y Nequi', p.plata < 0 ? 'kpi-alerta' : ''),
+      kpi(h, 'Lo que has puesto', pesos(p.puesto), 'mercancía inicial + tu bolsillo'),
+      kpi(h, 'Lo que ha dejado', (p.ganancia > 0 ? '+' : '') + pesos(p.ganancia), 'ganancia real desde que abriste', `kpi-destacado ${p.ganancia < 0 ? 'negativo' : 'positivo'}`),
+      kpi(h, 'Sobre lo puesto', pct(p.rendimiento), p.rendimiento >= 0 ? 'vas ganando' : 'vas perdiendo', `kpi-destacado ${p.rendimiento < 0 ? 'negativo' : 'positivo'}`),
+      kpi(h, 'Ventas', pesos(p.ventas), 'desde que abriste')),
+    h('h2', { class: 'subtitulo' }, 'Cómo sale la cuenta'),
+    h('div', { class: 'filas' },
+      fila(h, 'Mercancía con la que abriste', pesos(p.stockInicial)),
+      fila(h, `De tu bolsillo después (mercancía ${pesos(p.bolsillo.compras)} · gastos ${pesos(p.bolsillo.gastos)})`, pesos(p.bolsillo.total)),
+      fila(h, 'Lo que has puesto', pesos(p.puesto), 'fila-total'),
+      fila(h, 'Ventas', pesos(p.ventas)),
+      fila(h, 'Costo de lo vendido', pesos(-p.costoVendido)),
+      fila(h, 'Gastos anotados en VectorPOS', pesos(-p.gastos)),
+      fila(h, 'Lo que ha dejado (ya descuenta faltantes y lo que pagaste tú)', pesos(p.ganancia), `fila-total ${p.ganancia < 0 ? 'neg' : 'pos'}`),
+      fila(h, 'Total que tienes', pesos(p.total), 'fila-total'),
+      fila(h, 'En mercancía hoy (al costo)', pesos(p.mercancia)),
+      fila(h, 'En plata (lo demás)', pesos(p.plata), p.plata < 0 ? 'fila-alerta' : '')),
+    p.plata < 0 ? h('p', { class: 'error', role: 'alert' }, 'La plata da negativa: falta anotar plata que pusiste de tu bolsillo, o hay costos mal puestos en VectorPOS.') : null,
+    p.confiable ? null : h('div', { class: 'filas' }, h('div', { class: 'fila fila-corregir' }, h('span', {}, `En ${p.mesesDudosos.join(', ')} hay costos mal puestos en VectorPOS: estas cifras son aproximadas.`))),
+    h('p', { class: 'grafica-nota' }, 'La plata sale por diferencia: no importa quién pagó cada compra. Si sacaste plata para ti, la plata real es menos (VectorPOS no lo sabe). Para anotar lo que pusiste, dile a Chu «puse 300 mil para envases».'));
 }
 
 function seccionFalta(h, d) {

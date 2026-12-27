@@ -17,7 +17,7 @@ const SECCIONES = [
     ['20', 'Réplicas 1.1'], ['14', 'Más vendidos'], ['15', 'Ventas vs inventario'],
   ] },
   { id: 'cuentas', titulo: '💰 Cuentas', admin: true, opciones: [
-    ['51', 'Cuenta del mes'], ['52', 'Pendientes por anotar'], ['53', 'Mi inversión'],
+    ['62', '🏦 Plata total'], ['51', 'Cuenta del mes'], ['52', 'Pendientes por anotar'], ['53', 'Mi inversión'],
   ] },
   { id: 'auditoria', titulo: '🕵️ Auditoría y pérdidas', admin: true, opciones: [
     ['54', 'Auditoría'], ['55', 'Auditoría completa'], ['56', '⚖️ Cuadre'], ['57', 'Pérdida por producto'],

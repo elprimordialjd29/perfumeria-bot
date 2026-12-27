@@ -51,6 +51,7 @@ const INFORMES = {
   // Los mismos números del menú de Telegram (diccionario.js en el bot)
   cuentas: [
     ['50', '¿Cómo voy?', 'Metas del día y del mes, lo que se acaba'],
+    ['62', 'Tu plata total', 'Cuánto tienes en mercancía y en plata, y lo que has puesto'],
     ['51', 'Cuenta del mes', 'Ganancia real, gastos fijos y equilibrio'],
     ['52', 'Pendientes por anotar', 'Sueldos, arriendo y pagos que faltan en VectorPOS'],
     ['53', 'Mi inversión', 'Lo que has puesto de tu bolsillo'],

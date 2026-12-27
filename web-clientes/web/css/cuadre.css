@@ -53,3 +53,12 @@
 .consejo { counter-increment: consejo; position: relative; padding: .9rem 1rem .9rem 3.1rem; background: var(--superficie); border-radius: 14px; line-height: 1.5; color: var(--tinta); }
 .consejo::before { content: counter(consejo); position: absolute; left: .9rem; top: .85rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center; background: var(--acento); color: #000; font-weight: 700; font-size: .85rem; }
 .consejo-bien::before, .consejo-margen.bien::before { background: #64B5FF; }
+/* Tu plata (Cuentas) */
+.plata-heroe { display: grid; gap: .35rem; background: var(--superficie); border-radius: var(--radio); padding: 1.1rem 1.2rem; box-shadow: inset 0 0 0 1px var(--acento); }
+.plata-cifra { font-size: clamp(2rem, 7vw, 2.8rem); font-weight: 700; color: var(--acento); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.reparto { display: flex; gap: 2px; height: 14px; margin-top: .6rem; border-radius: 4px; overflow: hidden; background: var(--superficie-2); }
+.reparto-parte { min-width: 4px; }
+.reparto-parte.mercancia, .muestra.mercancia { background: var(--acento); }
+.reparto-parte.plata, .muestra.plata { background: #64B5FF; }
+.reparto-leyenda { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; font-size: .9rem; color: var(--suave); }
+.muestra { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .4rem; vertical-align: -1px; }

@@ -83,6 +83,12 @@ async function cuentas(opciones) {
   return { d, lista: armarLista(d, await require('./inversion').listar()) };
 }
 
+/** Toda tu plata en el negocio: lo puesto, lo que dejó y cómo está hoy (mercancía y plata). */
+async function plataTotal(opciones) {
+  const { d, lista } = await cuentas(opciones);
+  return require('./plata-total').armarPlataTotal({ lista, productos: d.v.b.productos, h: d.v.h, hoy: d.hoy });
+}
+
 async function pendientes(opciones) {
   const { d, lista } = await cuentas(opciones);
   return cm.listaPendientes({
@@ -138,4 +144,4 @@ async function contextoParaIA() {
   return l.join('\n');
 }
 
-module.exports = { contextoParaIA, leerDatos, edadSeg, actualizando, cuentas, cuentasSiHay, sueldosPagados, pendientes, paqueteCuenta, textoPendientes, revisarFijos, mesesEntre };
+module.exports = { plataTotal, contextoParaIA, leerDatos, edadSeg, actualizando, cuentas, cuentasSiHay, sueldosPagados, pendientes, paqueteCuenta, textoPendientes, revisarFijos, mesesEntre };

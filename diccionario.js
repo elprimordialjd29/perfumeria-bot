@@ -19,6 +19,10 @@ const ENTRADAS = [
     frases: ['pendientes', 'lo que falta', 'qué falta por anotar', 'qué hay que corregir', 'pendientes del negocio'],
     otras: ['qué me falta registrar', 'qué gastos no he anotado', 'falta pagar algo?', 'ya se anotó el sueldo de Michell?'],
     responde: 'sueldos, arriendo y pagos fijos que faltan en VectorPOS, mes por mes' },
+  { id: 'plata', grupo: 'cuentas', tag: '[PLATA_TOTAL]', titulo: 'Tu plata total',
+    frases: ['plata total', 'cuánto tengo en plata total', 'cuánta plata tengo', 'cuánto tengo en mercancía', 'cuánto vale mi negocio'],
+    otras: ['cuánto tengo en plata de mi inversión o mercancía', 'cuánto dinero tengo en total', 'cuánto vale todo lo que tengo en la tienda'],
+    responde: 'todo lo tuyo desde que abriste: cuánto hay en mercancía y en plata, lo que has puesto y lo que ha dejado el negocio' },
   { id: 'inversion', grupo: 'cuentas', tag: '[MI_INVERSION]', titulo: 'Tu inversión',
     frases: ['mi inversión', 'cuánto he invertido', 'cuánta plata he puesto'],
     otras: ['cuánto le he metido al negocio', 'cuánto dinero mío hay en la tienda', 'muéstrame mis aportes'],
@@ -101,6 +105,7 @@ function rutaDirecta(texto) {
   if (esDiccionario(t)) return { id: 'diccionario', arg: '' };
   if (require('./tickets').esPreguntaTickets(t)) return { id: 'tickets', arg: '' };
   if (require('./auditoria').esPreguntaAuditoria(t)) return { id: /complet|toda|entera|sin resumir|todos los hallazgos/i.test(t) ? 'auditoria_completa' : 'auditoria', arg: '' };
+  if (require('./plata-total').esPreguntaPlata(t)) return { id: 'plata', arg: '' }; // antes que inversión: «plata de mi inversión o mercancía»
   if (require('./inversion').esPreguntaInversion(t) && !/borr|elimin|quit/i.test(t)) return { id: 'inversion', arg: '' }; // borrar lo hace inversion.atender
   if (require('./asistente').pideBriefing(t)) return { id: 'como_voy', arg: '' };
   if (require('./conteos').pedidoConteo(t) === 'estado') return { id: 'conteo_estado', arg: '' };
@@ -151,7 +156,7 @@ function textoDiccionario() {
   return t;
 }
 
-const SOLO_ADMIN = new Set(['tickets', 'cuenta', 'pendientes', 'inversion', 'auditoria', 'auditoria_completa', 'cuadre', 'perdida', 'descuadre', 'perdidas_conteos', 'conteo_estado']);
+const SOLO_ADMIN = new Set(['plata', 'tickets', 'cuenta', 'pendientes', 'inversion', 'auditoria', 'auditoria_completa', 'cuadre', 'perdida', 'descuadre', 'perdidas_conteos', 'conteo_estado']);
 
 /** Responde una función del diccionario. texto: la pregunta original (para el mes de la cuenta). */
 async function ejecutar({ id, arg }, { esAdmin = false, texto = '' } = {}) {
@@ -174,6 +179,7 @@ async function ejecutar({ id, arg }, { esAdmin = false, texto = '' } = {}) {
         return await require('./cuenta-pos').paqueteCuenta(mes);
       }
       case 'pendientes': return await require('./cuenta-pos').textoPendientes();
+      case 'plata': return require('./plata-total').textoPlataTotal(await require('./cuenta-pos').plataTotal());
       case 'inversion': return await require('./inversion').atender('mi inversión', { hoy: hoy(), sueldosPagados: () => require('./cuenta-pos').sueldosPagados() });
       case 'auditoria': case 'auditoria_completa': return await require('./auditoria-pos').auditarAhora({ completa: id === 'auditoria_completa' });
       case 'cuadre': {
@@ -196,6 +202,7 @@ const COMANDOS = [
   { command: 'comovoy', id: 'como_voy', frase: 'cómo voy', description: '📊 ¿Cómo voy? Metas del día y del mes' },
   { command: 'cuenta', id: 'cuenta', frase: 'cuenta del mes', description: '💰 Cuenta del mes: ganancia real y equilibrio' },
   { command: 'pendientes', id: 'pendientes', frase: 'pendientes', description: '📝 Lo que falta por anotar en VectorPOS' },
+  { command: 'plata', id: 'plata', frase: 'plata total', description: '🏦 Tu plata total: mercancía, plata y lo que has puesto' },
   { command: 'inversion', id: 'inversion', frase: 'mi inversión', description: '💼 Tu inversión: lo que has puesto de tu bolsillo' },
   { command: 'auditoria', id: 'auditoria', frase: 'auditoría', description: '🕵️ Auditoría: lo que no cuadra y su solución' },
   { command: 'cuadre', id: 'cuadre', frase: 'cuadre', description: '⚖️ Cuadre de inventario con gráficas y Excel' },
@@ -205,12 +212,12 @@ const COMANDOS = [
   { command: 'tickets', id: 'tickets', frase: 'tickets de hoy', description: '🧾 Ventas de hoy ticket por ticket' },
   { command: 'diccionario', id: 'diccionario', frase: 'diccionario', description: '📖 Todo lo que le puedes preguntar a Chu' },
 ];
-const MENU = { '50': 'como_voy', '51': 'cuenta', '52': 'pendientes', '53': 'inversion', '54': 'auditoria', '55': 'auditoria_completa', '56': 'cuadre', '57': 'perdida', '58': 'descuadre', '59': 'perdidas_conteos', '60': 'diccionario', '61': 'tickets' };
+const MENU = { '50': 'como_voy', '51': 'cuenta', '52': 'pendientes', '53': 'inversion', '54': 'auditoria', '55': 'auditoria_completa', '56': 'cuadre', '57': 'perdida', '58': 'descuadre', '59': 'perdidas_conteos', '60': 'diccionario', '61': 'tickets', '62': 'plata' };
 const tagDeMenu = n => (ENTRADAS.find(e => e.id === MENU[n]) || {}).tag || null;
 function textoMenu() {
   const n = id => Object.keys(MENU).find(k => MENU[k] === id);
   return `💼 *CONTADOR Y AUDITOR*\n` +
-    `${n('como_voy')}·¿Cómo voy?  ${n('cuenta')}·Cuenta del mes  ${n('pendientes')}·Pendientes  ${n('inversion')}·Mi inversión\n` +
+    `${n('como_voy')}·¿Cómo voy?  ${n('cuenta')}·Cuenta del mes  ${n('pendientes')}·Pendientes  ${n('inversion')}·Mi inversión  ${n('plata')}·🏦 Plata total\n` +
     `${n('auditoria')}·🕵️ Auditoría  ${n('auditoria_completa')}·Auditoría completa\n` +
     `${n('cuadre')}·⚖️ Cuadre  ${n('perdida')}·📉 Pérdida por producto  ${n('descuadre')}·Descuadre por producto\n` +
     `${n('perdidas_conteos')}·Pérdidas en conteos  ${n('tickets')}·🧾 Tickets de hoy  ${n('diccionario')}·📖 Diccionario\n\n`;

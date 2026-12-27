@@ -708,6 +708,12 @@ async function postIniciar() {
           for (const p of (r?.partes || [String(r)])) console.log('🧾 ' + p.replace(/\n/g, '\n🧾 '));
           return;
         }
+        // Plata total (solo lee VectorPOS y la escribe en los registros, no le manda nada a nadie)
+        if (/^plata-total/.test(process.env.EXPLORAR)) {
+          const pt = require('./plata-total'), p = await require('./cuenta-pos').plataTotal({ fresco: true });
+          console.log('💰 ' + pt.textoPlataTotal(p).replace(/\n/g, '\n💰 '));
+          return;
+        }
         const tk = process.env.EXPLORAR.match(/^tickets-(\d{4}-\d{2}-\d{2})/);
         if (tk) { await exp.correrTickets(tk[1]); return; }
         if (dia) {
