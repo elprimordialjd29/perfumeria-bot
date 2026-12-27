@@ -67,3 +67,11 @@ test('gráficas: el tema claro sigue disponible', () => {
   try { assert.ok(g._svg.ventas(m).includes('#ffffff')); } finally { g.usarTema('oscuro'); }
   assert.ok(g._svg.ventas(m).includes('#0B0B0C'));
 });
+
+test('gráficas: inventario con los 5 tipos los muestra todos dentro de la imagen', () => {
+  const tipos = ['Esencias', 'Envases', 'Originales', 'Réplicas', 'Otros'].map((tipo, i) => ({ tipo, valor: 100000 * (5 - i), productos: i + 1 }));
+  const s = g._svgInventario({ total: 1500000, conSaldo: 15, totalCatalogo: 1500000, porTipo: tipos, masValiosos: [] });
+  for (const t of tipos) assert.ok(s.includes(`>${t.tipo}<`), t.tipo);
+  const bordes = [...s.matchAll(/<rect x="([\d.]+)" y="128" width="([\d.]+)"/g)].map(m => +m[1] + +m[2]);
+  assert.ok(Math.max(...bordes) <= 960, `se sale: ${Math.max(...bordes)}`);
+});

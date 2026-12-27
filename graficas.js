@@ -542,9 +542,9 @@ function svgPlata(p) {
 // ── Valor real del inventario (inventario-valor.js) ──
 function svgInventario(v) {
   const tiles = tarjeta(40, 128, 300, 108, 'Vale hoy tu inventario', pesos(v.total), `${v.conSaldo} productos con saldo`, { destacada: true }) +
-    v.porTipo.slice(0, 4).map((t, i) => {
-      const x = 355 + i * 153;
-      return `<rect x="${x}" y="128" width="143" height="108" rx="14" fill="${C.panel}" stroke="${C.borde}"/>` +
+    v.porTipo.slice(0, 5).map((t, i, l) => {
+      const ancho = (605 - 10 * (l.length - 1)) / l.length, x = 355 + i * (ancho + 10);
+      return `<rect x="${x}" y="128" width="${ancho}" height="108" rx="14" fill="${C.panel}" stroke="${C.borde}"/>` +
         texto(x + 14, 156, t.tipo, { tam: 13, color: C.texto2 }) +
         texto(x + 14, 190, pesosCorto(t.valor), { tam: 22, peso: 700 }) +
         texto(x + 14, 218, `${Math.round(t.valor / Math.max(1, v.total) * 100)}% · ${t.productos}`, { tam: 12, color: C.texto2 });

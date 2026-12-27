@@ -59,7 +59,8 @@ export function vistaCuentas(h, avisar) {
       cuerpo.replaceChildren(actual === 'plata' ? seccionPlata(h, d, cuerpo) : actual === 'mes' ? seccionMes(h, d, cuerpo) : seccionFalta(h, d));
       cuerpo.classList.add('animar');
       animarCifras(cuerpo);
-      setTimeout(() => cuerpo.classList.remove('animar'), 1500);
+      clearTimeout(cuerpo._animar);
+      cuerpo._animar = setTimeout(() => cuerpo.classList.remove('animar'), 1500);
     } catch (e) {
       cuerpo.replaceChildren(h('p', { class: 'error', role: 'alert' }, e.message), h('button', { class: 'secundario chico', type: 'button', onclick: () => mostrar() }, 'Reintentar'));
     }

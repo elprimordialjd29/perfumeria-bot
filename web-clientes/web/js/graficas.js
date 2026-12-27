@@ -252,7 +252,8 @@ export function ventasPeriodo(serie, W = 560) {
   serie.forEach((d, i) => {
     const x = x0 + i * paso + (paso - ancho) / 2, y = yDe(d.total);
     svg.append(anim(s('path', { d: barraV(x, y, ancho, y1 - y, Math.min(4, ancho / 2)), fill: d === mejor ? C.fuerte : C.dato }), 'anim-barra', i, serie.length));
-    if (paso >= 9 || d === mejor) valorBarra(svg, x, Math.max(ancho, paso >= 9 ? ancho : 40), y, y1, d.total, { fuerte: d === mejor, i, n: serie.length });
+    if (paso >= 9) valorBarra(svg, x, ancho, y, y1, d.total, { fuerte: d === mejor, i, n: serie.length });
+    else if (d === mejor) valorBarra(svg, x + ancho / 2 - 20, 40, y, y1, d.total, { fuerte: true, i, n: serie.length });
     if (i % cada === 0) svg.append(texto(x + ancho / 2, H - 10, fechaCorta(d.fecha), { 'text-anchor': 'middle' }));
   });
   const ym = yDe(prom);

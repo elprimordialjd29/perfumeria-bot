@@ -296,6 +296,8 @@
   .reportes .animar .reparto-parte { transform-origin: 0 50%; animation: crecer-h .9s cubic-bezier(.2, .8, .2, 1) .2s backwards; }
   .reportes .animar .barra-meta span { transform-origin: 0 50%; animation: crecer-h 1s cubic-bezier(.2, .8, .2, 1) .15s backwards; }
   .reportes .tarjeta-informe { transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
   .reportes .tarjeta-informe:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0, 0, 0, .35), 0 0 0 1px rgba(255, 222, 89, .18); }
 }
 @keyframes crecer-v { from { transform: scaleY(0); } }
