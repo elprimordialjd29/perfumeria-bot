@@ -712,6 +712,14 @@ async function postIniciar() {
         if (/^plata-total/.test(process.env.EXPLORAR)) {
           const pt = require('./plata-total'), p = await require('./cuenta-pos').plataTotal({ fresco: true });
           console.log('💰 ' + pt.textoPlataTotal(p).replace(/\n/g, '\n💰 '));
+          // Para revisar la cuenta: compras, inventario esperado contra el de hoy y plata por flujo (solo totales)
+          const d = await require('./cuenta-pos').leerDatos(), h = d.v.h, b = d.v.b, num = x => Number(String(x || '').replace(/\./g, '').replace(',', '.')) || 0;
+          const porMes = {};
+          for (const m of d.v.movimientos) if (/^compra$/i.test(String(m[3] || '').trim())) { const k = String(m[6] || '').slice(0, 7); porMes[k] = Math.round((porMes[k] || 0) + num(m[2]) * num(m[8])); }
+          const val = f => Math.round(b.productos.reduce((t, x) => t + f(x) * (x.costoUnidad || 0), 0));
+          console.log('💰 Revisión ' + JSON.stringify({ stockInicial: h.valorAnterior, compras: h.valorCompras, costoVendido: h.costoVendido, faltante: h.totalFaltante, sobrante: h.totalSobrante,
+            invHoy: val(x => Math.max(0, x.hoy)), invEsperado: val(x => Math.max(0, x.esperado)), invInicio: val(x => x.inicio), comprasValoradas: val(x => x.compras), vendidoValorado: val(x => x.vendido),
+            flujo: p.ventas - p.gastos - h.valorCompras, comprasPorMes: porMes, resumen: d.v.resumen?.cifras || null }));
           return;
         }
         const tk = process.env.EXPLORAR.match(/^tickets-(\d{4}-\d{2}-\d{2})/);
